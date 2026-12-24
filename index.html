@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Field Tracking System</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 520px; margin: 30px auto; padding: 16px; background: #f5f7fb; }
+    .card { background: #fff; padding: 18px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.08); margin-bottom: 14px; }
+    input, button { width: 100%; padding: 10px; margin-top: 8px; border-radius: 6px; border: 1px solid #ccc; font-size: 15px; }
+    button { background: #1a73e8; color: #fff; border: none; cursor: pointer; font-weight: bold; }
+    button.duty-on { background: #188038; }
+    button.duty-off { background: #c5221f; }
+    .log { font-size: 13px; max-height: 220px; overflow-y: auto; background: #111; color: #0f0; padding: 10px; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <div class="card" id="loginBox">
+    <h2>Staff Login</h2>
+    <input id="staffName" placeholder="अपना नाम लिखें (जैसे Rahul)" />
+    <button onclick="login()">Login करें</button>
+  </div>
+
+  <div class="card" id="appBox" style="display:none;">
+    <h3 id="welcome"></h3>
+    <p>Status: <strong id="statusText">Off Duty</strong></p>
+    <button id="dutyBtn" class="duty-on" onclick="toggleDuty()">On Duty चालू करें</button>
+    <p id="coords">Location: अभी नहीं ली गई</p>
+    <h4>Live History</h4>
+    <div class="log" id="logBox"></div>
+  </div>
+
+  <script>
+    let watchId = null;
+    let isOnDuty = false;
+    let currentUser = "";
+
+    function addLog(msg) {
+      const box = document.getElementById("logBox");
+      const time = new Date().toLocaleTimeString();
+      box.innerHTML = `[${time}] ${msg}<br>` + box.innerHTML;
+    }
+
+    function login() {
+      const name = document.getElementById("staffName").value.trim();
+      if (!name) return alert("कृपया नाम लिखें");
+      currentUser = name;
+      document.getElementById("loginBox").style.display = "none";
+      document.getElementById("appBox").style.display = "block";
+      document.getElementById("welcome").innerText = "नमस्ते, " + name;
+      addLog("Login सफल");
+    }
+
+    function toggleDuty() {
+      const btn = document.getElementById("dutyBtn");
+      if (!isOnDuty) {
+        if (!navigator.geolocation) return alert("इस ब्राउज़र में GPS उपलब्ध नहीं है");
+        isOnDuty = true;
+        btn.innerText = "Off Duty करें";
+        btn.className = "duty-off";
+        document.getElementById("statusText").innerText = "On Duty";
+        addLog("Duty शुरू हुई");
+
+        watchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            const { latitude, longitude, accuracy } = pos.coords;
+            const text = `Lat: ${latitude.toFixed(5)}, Lng: ${longitude.toFixed(5)} (±${Math.round(accuracy)}m)`;
+            document.getElementById("coords").innerText = "Location: " + text;
+            addLog(`${currentUser} -> ${text}`);
+          },
+          (err) => addLog("GPS Error: " + err.message),
+          { enableHighAccuracy: true, maximumAge: 5000 }
+        );
+      } else {
+        isOnDuty = false;
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+        btn.innerText = "On Duty चालू करें";
+        btn.className = "duty-on";
+        document.getElementById("statusText").innerText = "Off Duty";
+        addLog("Duty बंद हुई");
+      }
+    }
+  </script>
+</body>
+</html>
