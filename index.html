@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kitchener Field Tracker Dashboard</title>
   <style>
-    body { font-family: Arial, sans-serif; margin: 20px; background: #f4f6f8; color: #111; }
-    .card { background: #fff; padding: 16px; border-radius: 10px; margin-bottom: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+    body { font-family: Arial, sans-serif; margin: 20px; background: #f4f6f9; color: #111; }
+    .card { background: #fff; padding: 16px; border-radius: 8px; margin-bottom: 16px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
     table { width: 100%; border-collapse: collapse; background: #fff; }
     th, td { padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: left; font-size: 14px; }
     th { background: #111827; color: #fff; }
@@ -34,7 +34,7 @@
         </tr>
       </thead>
       <tbody id="rows">
-        <tr><td colspan="7">अभी कोई डेटा नहीं मिला</td></tr>
+        <tr><td colspan="7">अभी कोई डिवाइस डेटा नहीं आया है</td></tr>
       </tbody>
     </table>
   </div>
@@ -44,14 +44,8 @@
     import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
     const firebaseConfig = {
-      apiKey: "PASTE_YOUR_API_KEY_HERE",
-      authDomain: "kitchener-field-tracker.firebaseapp.com",
-      databaseURL: "https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app",
-      projectId: "kitchener-field-tracker",
-      storageBucket: "kitchener-field-tracker.firebasestorage.app",
-      messagingSenderId: "783099267172",
-      appId: "1:783099267172:web:f9d62012dfcc5a4bd968c1",
-      measurementId: "G-5HQ57GV8ZE"
+      databaseURL: "https://field-tracking-system-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "field-tracking-system"
     };
 
     const app = initializeApp(firebaseConfig);
@@ -73,20 +67,29 @@
       }
 
       tbody.innerHTML = Object.entries(data).map(([id, d]) => {
-        const stopped5m = d.stoppedOver5Min ? '<span class="stop-alert">STOPPED &gt; 5m</span>' : 'Moving / OK';
-        const lat = d.lat ?? "-";
-        const lng = d.lng ?? "-";
-        const bat = d.battery != null ? `${d.battery}%` : "-";
+        let lat = d.lat;
+        let lng = d.lng;
+        if ((lat === undefined || lng === undefined) && typeof d.coords === "string" && d.coords.includes(",")) {
+          const parts = d.coords.split(",").map(s => s.trim());
+          lat = parts[0];
+          lng = parts[1];
+        }
+
+        const stopped = d.stoppedOver5Min
+          ? '<span class="stop-alert">STOPPED &gt; 5m</span>'
+          : "Moving / OK";
+        const bat = d.battery !== undefined && d.battery !== null ? `${d.battery}%` : "-";
         const lock = d.locked ? "Locked" : "Unlocked";
-        const time = d.updatedAt ? new Date(d.updatedAt).toLocaleTimeString() : "-";
+        const rawTime = d.lastUpdate || d.updated_at;
+        const time = rawTime ? new Date(rawTime).toLocaleString() : "-";
 
         return `
           <tr>
             <td>${d.name || id}</td>
-            <td>${lat}, ${lng}</td>
+            <td>${lat ?? "-"}, ${lng ?? "-"}</td>
             <td>${bat}</td>
             <td>${lock}</td>
-            <td>${stopped5m}</td>
+            <td>${stopped}</td>
             <td>${time}</td>
             <td>
               <button onclick="sendCommand('${id}', 'lock')">Lock</button>
@@ -96,7 +99,7 @@
         `;
       }).join("");
     }, (err) => {
-      statusEl.textContent = `Error: ${err.message}`;
+      statusEl.textContent = `Database error: ${err.message}`;
     });
   </script>
 </body>
