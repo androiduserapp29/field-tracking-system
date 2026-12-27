@@ -69,8 +69,8 @@ class _TrackerHomePageState extends State<TrackerHomePage>
   int _syncIntervalSec = 60;
   String? _lastHandledSyncReq;
 
-  // Offline queue (uploaded as soon as network/DB recovers)
-  final List> _pendingRoutePoints = [];
+  final List> _pendingRoutePoints =
+      >[];
   Map<String, dynamic>? _pendingDeviceUpdates;
 
   String _status = 'Ready';
@@ -167,7 +167,6 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       final raw = ev.snapshot.value;
       if (raw is! Map) return;
 
-      // Dynamic sync interval from Firebase Remote Config
       final rawInterval = raw['sync_interval_sec'];
       final parsedInterval = rawInterval is int
           ? rawInterval
@@ -191,7 +190,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         _lastHandledSyncReq = reqAt;
         await _syncNow(force: true);
         try {
-          await devRef.update({
+          await devRef.update(<String, Object?>{
             'remote_command': 'idle',
             'last_sync_ack_at': DateTime.now().toIso8601String(),
           });
@@ -204,7 +203,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         _lockStatus = 'Locked (Remote)';
         _firstLockAt ??= nowIso;
         _lastLockAt = nowIso;
-        await devRef.update({
+        await devRef.update(<String, Object?>{
           'lock_status': _lockStatus,
           'first_lock_at': _firstLockAt ?? 'Pending',
           'last_lock_at': _lastLockAt ?? 'Pending',
@@ -214,7 +213,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         if (mounted) setState(() {});
       } else if (cmd == 'unlock') {
         _lockStatus = 'Unlocked';
-        await devRef.update({
+        await devRef.update(<String, Object?>{
           'lock_status': _lockStatus,
           'remote_command': 'idle',
           'remote_command_ack': 'unlock_recorded',
@@ -224,7 +223,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     });
   }
 
-  Future<dynamic> _readNativeData() async {
+  Future?> _readNativeData() async {
     try {
       final res = await _nativeChannel.invokeMethod('getMonitorData');
       if (res is Map) {
@@ -233,13 +232,13 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         final contacts =
             res['contacts'] is List ? (res['contacts'] as List).length : 0;
         _summaryStatus = 'Calls (7d): $calls | Contacts: $contacts';
-        if (res['first_unlock_at'] is String &&
-            (res['first_unlock_at'] as String).isNotEmpty) {
-          _firstLockAt = res['first_unlock_at'] as String;
+        final firstUnlock = res['first_unlock_at'];
+        if (firstUnlock is String && firstUnlock.isNotEmpty) {
+          _firstLockAt = firstUnlock;
         }
-        if (res['last_lock_at'] is String &&
-            (res['last_lock_at'] as String).isNotEmpty) {
-          _lastLockAt = res['last_lock_at'] as String;
+        final lastLock = res['last_lock_at'];
+        if (lastLock is String && lastLock.isNotEmpty) {
+          _lastLockAt = lastLock;
         }
         return res;
       }
@@ -262,8 +261,9 @@ class _TrackerHomePageState extends State<TrackerHomePage>
   }
 
   Future<void> _flushOfflineQueue(DatabaseReference devRef) async {
-    if (_pendingDeviceUpdates != null) {
-      await devRef.update(_pendingDeviceUpdates!);
+    final pending = _pendingDeviceUpdates;
+    if (pending != null) {
+      await devRef.update(Map<String, Object?>.from(pending));
       _pendingDeviceUpdates = null;
     }
     if (_pendingRoutePoints.isNotEmpty) {
@@ -360,7 +360,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         'updated_at': nowIso,
       };
 
-      if (nativeData is Map) {
+      if (nativeData != null) {
         if (nativeData['call_logs'] != null) {
           updates['call_logs'] = nativeData['call_logs'];
         }
@@ -373,7 +373,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       }
 
       if (pos != null) {
-        routePoint = {
+        routePoint = <String, dynamic>{
           'lat': pos.latitude,
           'lng': pos.longitude,
           'time': nowIso,
@@ -383,7 +383,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       }
 
       await _flushOfflineQueue(devRef);
-      await devRef.update(updates);
+      await devRef.update(Map<String, Object?>.from(updates));
       if (routePoint != null) {
         await devRef.child('route_history').push().set(routePoint);
       }
