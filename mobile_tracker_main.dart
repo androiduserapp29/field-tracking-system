@@ -1,146 +1,126 @@
-import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:battery_plus/battery_plus.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:battery_plus/battery_plus.dart';
 
-const String dbUrl =
-    'https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app';
+const String kDatabaseUrl =
+    'https://field-tracking-system-default-rtdb.asia-southeast1.firebasedatabase.app';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
-  runApp(const TrackerApp());
+  String? initError;
+  try {
+    await Firebase.initializeApp();
+  } catch (e) {
+    initError = e.toString();
+  }
+  runApp(KitchenerTrackerApp(initError: initError));
 }
 
-class TrackerApp extends StatefulWidget {
-  const TrackerApp({super.key});
-  @override
-  State<TrackerApp> createState() => _TrackerAppState();
-}
-
-class _TrackerAppState extends State<TrackerApp> {
-  final TextEditingController _nameCtrl = TextEditingController(text: 'Salesman-1');
-  final Battery _battery = Battery();
-  Timer? _timer;
-  Position? _lastPos;
-  DateTime? _stationarySince;
-  String _status = 'Ready';
-  bool _locked = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _startTracking();
-  }
-
-  Future<void> _startTracking() async {
-    LocationPermission perm = await Geolocator.checkPermission();
-    if (perm == LocationPermission.denied) {
-      perm = await Geolocator.requestPermission();
-    }
-    _listenCommands();
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _syncNow());
-    await _syncNow();
-  }
-
-  void _listenCommands() {
-    final id = _deviceId();
-    FirebaseDatabase.instanceFor(app: Firebase.app(), databaseURL: dbUrl)
-        .ref('commands/$id')
-        .onValue
-        .listen((event) {
-      final val = event.snapshot.value;
-      if (val is Map && val['action'] != null) {
-        final action = val['action'].toString();
-        if (mounted) setState(() => _locked = action == 'lock');
-      }
-    });
-  }
-
-  String _deviceId() {
-    final clean = _nameCtrl.text.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9_-]'), '_');
-    return clean.isEmpty ? 'salesman_1' : clean;
-  }
-
-  Future<void> _syncNow() async {
-    try {
-      final pos = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.high,
-      );
-      final bat = await _battery.batteryLevel;
-      final now = DateTime.now();
-
-      bool stoppedOver5Min = false;
-      if (_lastPos != null) {
-        final dist = Geolocator.distanceBetween(
-          _lastPos!.latitude,
-          _lastPos!.longitude,
-          pos.latitude,
-          pos.longitude,
-        );
-        if (dist < 15) {
-          _stationarySince ??= now;
-          stoppedOver5Min = now.difference(_stationarySince!).inMinutes >= 5;
-        } else {
-          _stationarySince = null;
-          _lastPos = pos;
-        }
-      } else {
-        _lastPos = pos;
-      }
-
-      final id = _deviceId();
-      await FirebaseDatabase.instanceFor(app: Firebase.app(), databaseURL: dbUrl)
-          .ref('devices/$id')
-          .set({
-        'name': _nameCtrl.text.trim(),
-        'lat': pos.latitude,
-        'lng': pos.longitude,
-        'battery': bat,
-        'locked': _locked,
-        'stoppedOver5Min': stoppedOver5Min,
-        'updatedAt': ServerValue.timestamp,
-      });
-
-      if (mounted) {
-        setState(() => _status = 'Synced ${now.hour}:${now.minute.toString().padLeft(2, '0')} | Bat: $bat%');
-      }
-    } catch (e) {
-      if (mounted) setState(() => _status = 'Error: $e');
-    }
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _nameCtrl.dispose();
-    super.dispose();
-  }
+class KitchenerTrackerApp extends StatelessWidget {
+  final String? initError;
+  const KitchenerTrackerApp({super.key, this.initError});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      home: Scaffold(
-        appBar: AppBar(title: const Text('Kitchener Field Tracker')),
-        body: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: _nameCtrl,
-                decoration: const InputDecoration(labelText: 'Salesman Name / ID'),
-              ),
-              const SizedBox(height: 16),
-              Text('Status: $_status'),
-              const SizedBox(height: 8),
-              Text('Dashboard Lock Flag: ${_locked ? "LOCKED" : "UNLOCKED"}'),
-              const SizedBox(height: 20),
-              ElevatedButton(onPressed: _syncNow, child: const Text('Sync Now')),
-            ],
-          ),
+      title: 'Kitchener Field Tracker',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(colorSchemeSeed: Colors.blue, useMaterial3: true),
+      home: TrackerHomePage(initError: initError),
+    );
+  }
+}
+
+class TrackerHomePage extends StatefulWidget {
+  final String? initError;
+  const TrackerHomePage({super.key, this.initError});
+
+  @override
+  State<TrackerHomePage> createState() => _TrackerHomePageState();
+}
+
+class _TrackerHomePageState extends State<TrackerHomePage> {
+  final Battery _battery = Battery();
+  String _status = 'Ready';
+  String _deviceId = 'sales_phone_1';
+  int _batteryLevel = -1;
+  String _coords = '-';
+  DateTime? _lastStationaryAt;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initError != null) {
+      _status = 'Firebase init error: ${widget.initError}';
+    }
+    _syncNow();
+  }
+
+  Future<void> _syncNow() async {
+    setState(() => _status = 'Syncing...');
+    try {
+      _batteryLevel = await _battery.batteryLevel;
+
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+
+      Position? pos;
+      if (serviceEnabled &&
+          (permission == LocationPermission.always ||
+              permission == LocationPermission.whileInUse)) {
+        pos = await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.high,
+        );
+        _coords = '${pos.latitude.toStringAsFixed(6)}, ${pos.longitude.toStringAsFixed(6)}';
+      } else {
+        _coords = 'Permission/GPS off';
+      }
+
+      if (widget.initError == null) {
+        final db = FirebaseDatabase.instanceFor(
+          app: Firebase.app(),
+          databaseURL: kDatabaseUrl,
+        );
+        _lastStationaryAt ??= DateTime.now();
+        await db.ref('devices/$_deviceId').set({
+          'battery': _batteryLevel,
+          'coords': _coords,
+          'stationary_since': _lastStationaryAt!.toIso8601String(),
+          'updated_at': DateTime.now().toIso8601String(),
+        });
+      }
+
+      setState(() => _status = 'Synced');
+    } catch (e) {
+      setState(() => _status = 'Sync error: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Kitchener Field Tracker')),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Status: $_status'),
+            const SizedBox(height: 8),
+            Text('Battery: ${_batteryLevel >= 0 ? '$_batteryLevel%' : '-'}'),
+            const SizedBox(height: 8),
+            Text('Location: $_coords'),
+            const SizedBox(height: 20),
+            FilledButton(
+              onPressed: _syncNow,
+              child: const Text('Sync Now'),
+            ),
+          ],
         ),
       ),
     );
