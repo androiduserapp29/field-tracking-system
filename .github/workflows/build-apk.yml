@@ -30,20 +30,9 @@ jobs:
           if [ -f mobile_tracker_main.dart ]; then
             cp mobile_tracker_main.dart mobile_app/lib/main.dart
           fi
-          cat << 'EOF' >> mobile_app/android/build.gradle
-
-          subprojects {
-              afterEvaluate { project ->
-                  if (project.plugins.hasPlugin("com.android.library")) {
-                      project.android {
-                          compileSdkVersion 34
-                      }
-                  }
-              }
-          }
-          EOF
           python3 - << 'PY'
           from pathlib import Path
+          import re
 
           manifest = Path("mobile_app/android/app/src/main/AndroidManifest.xml")
           txt = manifest.read_text()
@@ -70,7 +59,22 @@ jobs:
                       gt = gt.replace("plugins {", 'plugins {\n    id "com.google.gms.google-services"', 1)
                   else:
                       gt += '\napply plugin: "com.google.gms.google-services"\n'
+              gt = re.sub(r'compileSdk\s*=?\s*flutter\.compileSdkVersion', 'compileSdk = 34', gt)
+              gt = re.sub(r'targetSdk\s*=?\s*flutter\.targetSdkVersion', 'targetSdk = 34', gt)
               app_gradle.write_text(gt)
+
+          root_gradle = Path("mobile_app/android/build.gradle")
+          if root_gradle.exists():
+              rt = root_gradle.read_text()
+              if "gradle.projectsEvaluated" not in rt:
+                  rt += """
+          gradle.projectsEvaluated {
+              tasks.withType(JavaCompile).configureEach {
+                  options.compilerArgs << "-Xlint:-options"
+              }
+          }
+          """
+                  root_gradle.write_text(rt)
           PY
       - name: Build APK
         working-directory: mobile_app
