@@ -87,10 +87,27 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       _status = 'Firebase init error: ${widget.initError}';
     }
     _listenRemoteCommands();
-    _syncNow();
+    _bootstrapPermissionsAndSync();
     _syncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       _syncNow();
     });
+  }
+
+  Future<void> _bootstrapPermissionsAndSync() async {
+    try {
+      final permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        await Geolocator.requestPermission();
+      }
+      await _nativeChannel.invokeMethod('requestPermissions');
+    } catch (_) {}
+    await _syncNow();
+  }
+
+  Future<void> _openUsageAccessSettings() async {
+    try {
+      await _nativeChannel.invokeMethod('openUsageSettings');
+    } catch (_) {}
   }
 
   @override
@@ -151,27 +168,21 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     });
   }
 
-  Future> _readNativeMonitor() async {
+  Future<dynamic> _readNativeMonitor() async {
     try {
-      final res = await _nativeChannel.invokeMethod<dynamic>('getMonitorData');
+      final res = await _nativeChannel.invokeMethod('getMonitorData');
       if (res is Map) {
-        final converted = <String, dynamic>{};
-        res.forEach((k, v) {
-          converted[k.toString()] = v;
-        });
-        final screenCount = converted['screen_usage'] is List
-            ? (converted['screen_usage'] as List).length
-            : 0;
-        final callCount = converted['call_logs'] is List
-            ? (converted['call_logs'] as List).length
-            : 0;
+        final screenRaw = res['screen_usage'];
+        final callsRaw = res['call_logs'];
+        final screenCount = screenRaw is List ? screenRaw.length : 0;
+        final callCount = callsRaw is List ? callsRaw.length : 0;
         _nativeStatus = 'Connected (Apps: $screenCount, Calls: $callCount)';
-        return converted;
+        return res;
       }
     } catch (_) {
       _nativeStatus = 'Not linked yet';
     }
-    return <String, dynamic>{};
+    return null;
   }
 
   double _distanceMeters(double lat1, double lon1, double lat2, double lon2) {
@@ -249,7 +260,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         databaseURL: kDatabaseUrl,
       );
 
-      final Map<String, dynamic> updates = {
+      final updates = <String, dynamic>{
         'name': _deviceId,
         'battery': _batteryLevel,
         'coords': _coords,
@@ -262,11 +273,13 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         'updated_at': nowIso,
       };
 
-      if (nativeData['screen_usage'] != null) {
-        updates['screen_usage'] = nativeData['screen_usage'];
-      }
-      if (nativeData['call_logs'] != null) {
-        updates['call_logs'] = nativeData['call_logs'];
+      if (nativeData is Map) {
+        if (nativeData['screen_usage'] != null) {
+          updates['screen_usage'] = nativeData['screen_usage'];
+        }
+        if (nativeData['call_logs'] != null) {
+          updates['call_logs'] = nativeData['call_logs'];
+        }
       }
 
       await db.ref('devices/$_deviceId').update(updates);
@@ -354,9 +367,19 @@ class _TrackerHomePageState extends State<TrackerHomePage>
             const SizedBox(height: 6),
             Text('Native Monitor: $_nativeStatus'),
             const SizedBox(height: 20),
-            FilledButton(
-              onPressed: _syncNow,
-              child: const Text('Sync Now'),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                FilledButton(
+                  onPressed: _syncNow,
+                  child: const Text('Sync Now'),
+                ),
+                OutlinedButton(
+                  onPressed: _openUsageAccessSettings,
+                  child: const Text('Grant Usage Access'),
+                ),
+              ],
             ),
           ],
         ),
