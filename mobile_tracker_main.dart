@@ -5,13 +5,11 @@ import 'package:battery_plus/battery_plus.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
 const String kDatabaseUrl =
     'https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app';
 const String kProjectId = 'kitchener-field-tracker';
-const MethodChannel _nativeChannel = MethodChannel('kitchener/native_monitor');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -77,7 +75,6 @@ class _TrackerHomePageState extends State<TrackerHomePage>
   String? _firstLockAt;
   String? _lastLockAt;
   String? _lastDayKey;
-  String _nativeNote = 'Waiting for native module';
 
   @override
   void initState() {
@@ -151,19 +148,6 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     });
   }
 
-  Future> _tryReadNativeMonitor() async {
-    try {
-      final res = await _nativeChannel.invokeMethod('getMonitorData');
-      if (res is Map) {
-        _nativeNote = 'Native connected';
-        return Map<String, dynamic>.from(res);
-      }
-    } catch (_) {
-      _nativeNote = 'Native channel pending';
-    }
-    return <String, dynamic>{};
-  }
-
   double _distanceMeters(double lat1, double lon1, double lat2, double lon2) {
     const r = 6371000.0;
     final dLat = (lat2 - lat1) * pi / 180.0;
@@ -233,13 +217,12 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         }
       }
 
-      final nativeData = await _tryReadNativeMonitor();
       final db = FirebaseDatabase.instanceFor(
         app: Firebase.app(),
         databaseURL: kDatabaseUrl,
       );
 
-      final Map<String, dynamic> updates = {
+      await db.ref('devices/$_deviceId').update({
         'name': _deviceId,
         'battery': _batteryLevel,
         'coords': _coords,
@@ -250,16 +233,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         'last_lock_at': _lastLockAt ?? 'Pending',
         'stationary_since': (_lastMovedAt ?? now).toIso8601String(),
         'updated_at': nowIso,
-      };
-
-      if (nativeData['screen_usage'] != null) {
-        updates['screen_usage'] = nativeData['screen_usage'];
-      }
-      if (nativeData['call_logs'] != null) {
-        updates['call_logs'] = nativeData['call_logs'];
-      }
-
-      await db.ref('devices/$_deviceId').update(updates);
+      });
 
       if (pos != null) {
         await db.ref('devices/$_deviceId/route_history').push().set({
@@ -341,8 +315,6 @@ class _TrackerHomePageState extends State<TrackerHomePage>
             Text('Location: $_coords'),
             const SizedBox(height: 6),
             Text('Lock Status: $_lockStatus'),
-            const SizedBox(height: 6),
-            Text('Native: $_nativeNote'),
             const SizedBox(height: 20),
             FilledButton(
               onPressed: _syncNow,
