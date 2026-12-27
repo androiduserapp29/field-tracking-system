@@ -64,8 +64,14 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       TextEditingController(text: 'sales_phone_1');
 
   Timer? _syncTimer;
-  StreamSubscription<DatabaseEvent>? _cmdSub;
+  StreamSubscription<DatabaseEvent>? _deviceSub;
   bool _isSyncing = false;
+  int _syncIntervalSec = 60;
+  String? _lastHandledSyncReq;
+
+  // Offline queue (uploaded as soon as network/DB recovers)
+  final List> _pendingRoutePoints = [];
+  Map<String, dynamic>? _pendingDeviceUpdates;
 
   String _status = 'Ready';
   String _deviceId = 'sales_phone_1';
@@ -79,6 +85,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
   String? _lastLockAt;
   String? _lastDayKey;
   String _summaryStatus = 'Pending';
+  String _usageNote = '';
 
   @override
   void initState() {
@@ -87,9 +94,15 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     if (widget.initError != null) {
       _status = 'Firebase init error: ${widget.initError}';
     }
-    _listenRemoteCommands();
+    _listenDeviceCommandsAndConfig();
+    _restartTimer();
     _bootstrapPermissionsAndSync();
-    _syncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+  }
+
+  void _restartTimer() {
+    _syncTimer?.cancel();
+    final safeSec = _syncIntervalSec.clamp(30, 3600);
+    _syncTimer = Timer.periodic(Duration(seconds: safeSec), (_) {
       _syncNow();
     });
   }
@@ -103,6 +116,19 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       await _nativeChannel.invokeMethod('requestPermissions');
     } catch (_) {}
     await _syncNow();
+  }
+
+  Future<void> _openUsageSettings() async {
+    try {
+      await _nativeChannel.invokeMethod('openUsageSettings');
+      if (mounted) {
+        setState(() => _usageNote = 'Opened Screen Usage settings.');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _usageNote = 'Native usage settings handler pending.');
+      }
+    }
   }
 
   @override
@@ -128,31 +154,69 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     }
   }
 
-  void _listenRemoteCommands() {
-    _cmdSub?.cancel();
+  void _listenDeviceCommandsAndConfig() {
+    _deviceSub?.cancel();
     if (widget.initError != null) return;
     final db = FirebaseDatabase.instanceFor(
       app: Firebase.app(),
       databaseURL: kDatabaseUrl,
     );
-    _cmdSub = db.ref('devices/$_deviceId/remote_command').onValue.listen((ev) {
-      final cmd = ev.snapshot.value?.toString();
+    final devRef = db.ref('devices/$_deviceId');
+
+    _deviceSub = devRef.onValue.listen((ev) async {
+      final raw = ev.snapshot.value;
+      if (raw is! Map) return;
+
+      // Dynamic sync interval from Firebase Remote Config
+      final rawInterval = raw['sync_interval_sec'];
+      final parsedInterval = rawInterval is int
+          ? rawInterval
+          : int.tryParse(rawInterval?.toString() ?? '');
+      if (parsedInterval != null &&
+          parsedInterval >= 30 &&
+          parsedInterval <= 3600 &&
+          parsedInterval != _syncIntervalSec) {
+        _syncIntervalSec = parsedInterval;
+        _restartTimer();
+        if (mounted) setState(() {});
+      }
+
+      final cmd = raw['remote_command']?.toString();
+      final reqAt = raw['sync_requested_at']?.toString();
+
+      if (cmd == 'sync_now' &&
+          reqAt != null &&
+          reqAt.isNotEmpty &&
+          reqAt != _lastHandledSyncReq) {
+        _lastHandledSyncReq = reqAt;
+        await _syncNow(force: true);
+        try {
+          await devRef.update({
+            'remote_command': 'idle',
+            'last_sync_ack_at': DateTime.now().toIso8601String(),
+          });
+        } catch (_) {}
+        return;
+      }
+
       if (cmd == 'lock') {
         final nowIso = DateTime.now().toIso8601String();
         _lockStatus = 'Locked (Remote)';
         _firstLockAt ??= nowIso;
         _lastLockAt = nowIso;
-        db.ref('devices/$_deviceId').update({
+        await devRef.update({
           'lock_status': _lockStatus,
           'first_lock_at': _firstLockAt ?? 'Pending',
           'last_lock_at': _lastLockAt ?? 'Pending',
+          'remote_command': 'idle',
           'remote_command_ack': 'lock_recorded',
         });
         if (mounted) setState(() {});
       } else if (cmd == 'unlock') {
         _lockStatus = 'Unlocked';
-        db.ref('devices/$_deviceId').update({
+        await devRef.update({
           'lock_status': _lockStatus,
+          'remote_command': 'idle',
           'remote_command_ack': 'unlock_recorded',
         });
         if (mounted) setState(() {});
@@ -169,6 +233,14 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         final contacts =
             res['contacts'] is List ? (res['contacts'] as List).length : 0;
         _summaryStatus = 'Calls (7d): $calls | Contacts: $contacts';
+        if (res['first_unlock_at'] is String &&
+            (res['first_unlock_at'] as String).isNotEmpty) {
+          _firstLockAt = res['first_unlock_at'] as String;
+        }
+        if (res['last_lock_at'] is String &&
+            (res['last_lock_at'] as String).isNotEmpty) {
+          _lastLockAt = res['last_lock_at'] as String;
+        }
         return res;
       }
     } catch (_) {
@@ -189,10 +261,30 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     return r * 2 * atan2(sqrt(a), sqrt(1 - a));
   }
 
-  Future<void> _syncNow() async {
-    if (!mounted || _isSyncing) return;
+  Future<void> _flushOfflineQueue(DatabaseReference devRef) async {
+    if (_pendingDeviceUpdates != null) {
+      await devRef.update(_pendingDeviceUpdates!);
+      _pendingDeviceUpdates = null;
+    }
+    if (_pendingRoutePoints.isNotEmpty) {
+      final historyRef = devRef.child('route_history');
+      final batch = List>.from(_pendingRoutePoints);
+      _pendingRoutePoints.clear();
+      for (final pt in batch) {
+        await historyRef.push().set(pt);
+      }
+    }
+  }
+
+  Future<void> _syncNow({bool force = false}) async {
+    if (!mounted) return;
+    if (_isSyncing && !force) return;
     _isSyncing = true;
     setState(() => _status = 'Auto-Syncing...');
+
+    Map<String, dynamic>? updates;
+    Map<String, dynamic>? routePoint;
+
     try {
       _batteryLevel = await _battery.batteryLevel;
 
@@ -252,8 +344,9 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         app: Firebase.app(),
         databaseURL: kDatabaseUrl,
       );
+      final devRef = db.ref('devices/$_deviceId');
 
-      final updates = <String, dynamic>{
+      updates = <String, dynamic>{
         'name': _deviceId,
         'battery': _batteryLevel,
         'coords': _coords,
@@ -263,6 +356,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         'first_lock_at': _firstLockAt ?? 'Pending',
         'last_lock_at': _lastLockAt ?? 'Pending',
         'stationary_since': (_lastMovedAt ?? now).toIso8601String(),
+        'sync_interval_sec': _syncIntervalSec,
         'updated_at': nowIso,
       };
 
@@ -273,28 +367,41 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         if (nativeData['contacts'] != null) {
           updates['contacts'] = nativeData['contacts'];
         }
+        if (nativeData['screen_usage'] != null) {
+          updates['screen_usage'] = nativeData['screen_usage'];
+        }
       }
 
-      await db.ref('devices/$_deviceId').update(updates);
-
       if (pos != null) {
-        await db.ref('devices/$_deviceId/route_history').push().set({
+        routePoint = {
           'lat': pos.latitude,
           'lng': pos.longitude,
           'time': nowIso,
           'stop_seconds': stopSeconds,
           'stopped_5m': stopped5m,
-        });
+        };
+      }
+
+      await _flushOfflineQueue(devRef);
+      await devRef.update(updates);
+      if (routePoint != null) {
+        await devRef.child('route_history').push().set(routePoint);
       }
 
       if (!mounted) return;
       setState(() {
         _status =
-            'Auto-Synced every 60s (${now.hour}:${now.minute.toString().padLeft(2, '0')})';
+            'Auto-Synced every ${_syncIntervalSec}s (${now.hour}:${now.minute.toString().padLeft(2, '0')})';
       });
     } catch (e) {
+      if (updates != null) {
+        _pendingDeviceUpdates = updates;
+      }
+      if (routePoint != null && _pendingRoutePoints.length < 500) {
+        _pendingRoutePoints.add(routePoint);
+      }
       if (!mounted) return;
-      setState(() => _status = 'Sync error: $e');
+      setState(() => _status = 'Queued offline (${_pendingRoutePoints.length}): $e');
     } finally {
       _isSyncing = false;
     }
@@ -308,15 +415,16 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       _lastLat = null;
       _lastLng = null;
       _lastMovedAt = null;
+      _lastHandledSyncReq = null;
     });
-    _listenRemoteCommands();
-    _syncNow();
+    _listenDeviceCommandsAndConfig();
+    _syncNow(force: true);
   }
 
   @override
   void dispose() {
     _syncTimer?.cancel();
-    _cmdSub?.cancel();
+    _deviceSub?.cancel();
     _deviceController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -354,6 +462,8 @@ class _TrackerHomePageState extends State<TrackerHomePage>
             const SizedBox(height: 6),
             Text('Status: $_status'),
             const SizedBox(height: 6),
+            Text('Sync Interval: ${_syncIntervalSec}s'),
+            const SizedBox(height: 6),
             Text('Battery: ${_batteryLevel >= 0 ? '$_batteryLevel%' : '-'}'),
             const SizedBox(height: 6),
             Text('Location: $_coords'),
@@ -361,11 +471,25 @@ class _TrackerHomePageState extends State<TrackerHomePage>
             Text('Lock Status: $_lockStatus'),
             const SizedBox(height: 6),
             Text('Data: $_summaryStatus'),
-            const SizedBox(height: 20),
-            FilledButton(
-              onPressed: _syncNow,
-              child: const Text('Sync Now'),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                FilledButton(
+                  onPressed: () => _syncNow(force: true),
+                  child: const Text('Sync Now'),
+                ),
+                OutlinedButton(
+                  onPressed: _openUsageSettings,
+                  child: const Text('Screen Usage Access'),
+                ),
+              ],
             ),
+            if (_usageNote.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(_usageNote),
+            ],
           ],
         ),
       ),
