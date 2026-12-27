@@ -105,12 +105,6 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     await _syncNow();
   }
 
-  Future<void> _openNotificationAccess() async {
-    try {
-      await _nativeChannel.invokeMethod('openNotificationSettings');
-    } catch (_) {}
-  }
-
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final nowIso = DateTime.now().toIso8601String();
@@ -174,11 +168,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
             res['call_logs'] is List ? (res['call_logs'] as List).length : 0;
         final contacts =
             res['contacts'] is List ? (res['contacts'] as List).length : 0;
-        final notifs = res['notifications'] is List
-            ? (res['notifications'] as List).length
-            : 0;
-        _summaryStatus =
-            'Calls (7d): $calls | Contacts: $contacts | Notifs: $notifs';
+        _summaryStatus = 'Calls (7d): $calls | Contacts: $contacts';
         return res;
       }
     } catch (_) {
@@ -283,13 +273,6 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         if (nativeData['contacts'] != null) {
           updates['contacts'] = nativeData['contacts'];
         }
-        if (nativeData['notifications'] != null &&
-            (nativeData['notifications'] as List).isNotEmpty) {
-          final ref = db.ref('devices/$_deviceId/notifications');
-          for (final item in (nativeData['notifications'] as List)) {
-            await ref.push().set(item);
-          }
-        }
       }
 
       await db.ref('devices/$_deviceId').update(updates);
@@ -379,19 +362,9 @@ class _TrackerHomePageState extends State<TrackerHomePage>
             const SizedBox(height: 6),
             Text('Data: $_summaryStatus'),
             const SizedBox(height: 20),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                FilledButton(
-                  onPressed: _syncNow,
-                  child: const Text('Sync Now'),
-                ),
-                OutlinedButton(
-                  onPressed: _openNotificationAccess,
-                  child: const Text('Enable Notification Access'),
-                ),
-              ],
+            FilledButton(
+              onPressed: _syncNow,
+              child: const Text('Sync Now'),
             ),
           ],
         ),
