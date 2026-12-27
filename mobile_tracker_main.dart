@@ -81,19 +81,21 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
         _coords = 'Permission/GPS off';
       }
 
-      if (widget.initError == null) {
-        final db = FirebaseDatabase.instanceFor(
-          app: Firebase.app(),
-          databaseURL: kDatabaseUrl,
-        );
-        _lastStationaryAt ??= DateTime.now();
-        await db.ref('devices/$_deviceId').set({
-          'battery': _batteryLevel,
-          'coords': _coords,
-          'stationary_since': _lastStationaryAt!.toIso8601String(),
-          'updated_at': DateTime.now().toIso8601String(),
-        });
+      if (widget.initError != null) {
+        throw Exception(widget.initError);
       }
+
+      final db = FirebaseDatabase.instanceFor(
+        app: Firebase.app(),
+        databaseURL: kDatabaseUrl,
+      );
+      _lastStationaryAt ??= DateTime.now();
+      await db.ref('devices/$_deviceId').set({
+        'battery': _batteryLevel,
+        'coords': _coords,
+        'stationary_since': _lastStationaryAt!.toIso8601String(),
+        'updated_at': DateTime.now().toIso8601String(),
+      });
 
       setState(() => _status = 'Synced');
     } catch (e) {
