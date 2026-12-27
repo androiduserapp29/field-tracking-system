@@ -15,7 +15,7 @@ jobs:
           java-version: "17"
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.24.0"
+          flutter-version: "3.22.3"
           channel: "stable"
       - name: Prepare app and copy Firebase config
         run: |
@@ -26,6 +26,7 @@ jobs:
           cp google-services.json mobile_app/android/app/google-services.json
           if [ -f mobile_tracker_pubspec.yaml ]; then
             cp mobile_tracker_pubspec.yaml mobile_app/pubspec.yaml
+            rm -f mobile_app/pubspec.lock
           fi
           if [ -f mobile_tracker_main.dart ]; then
             cp mobile_tracker_main.dart mobile_app/lib/main.dart
@@ -63,18 +64,13 @@ jobs:
               gt = re.sub(r'targetSdk\s*=?\s*flutter\.targetSdkVersion', 'targetSdk = 34', gt)
               app_gradle.write_text(gt)
 
-          root_gradle = Path("mobile_app/android/build.gradle")
-          if root_gradle.exists():
-              rt = root_gradle.read_text()
-              if "gradle.projectsEvaluated" not in rt:
-                  rt += """
-          gradle.projectsEvaluated {
-              tasks.withType(JavaCompile).configureEach {
-                  options.compilerArgs << "-Xlint:-options"
-              }
-          }
-          """
-                  root_gradle.write_text(rt)
+          pub_cache = Path.home() / ".pub-cache/hosted/pub.dev"
+          if pub_cache.exists():
+              for g in pub_cache.glob("geolocator_android-*/android/build.gradle"):
+                  text = g.read_text()
+                  text = re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion 34', text)
+                  text = re.sub(r'compileSdk\s+flutter\.compileSdkVersion', 'compileSdk 34', text)
+                  g.write_text(text)
           PY
       - name: Build APK
         working-directory: mobile_app
