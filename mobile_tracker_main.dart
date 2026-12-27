@@ -65,6 +65,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
 
   Timer? _syncTimer;
   StreamSubscription<DatabaseEvent>? _cmdSub;
+  bool _isSyncing = false;
 
   String _status = 'Ready';
   String _deviceId = 'sales_phone_1';
@@ -77,7 +78,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
   String? _firstLockAt;
   String? _lastLockAt;
   String? _lastDayKey;
-  String _nativeStatus = 'Pending';
+  String _callStatus = 'Pending';
 
   @override
   void initState() {
@@ -102,12 +103,6 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       await _nativeChannel.invokeMethod('requestPermissions');
     } catch (_) {}
     await _syncNow();
-  }
-
-  Future<void> _openUsageAccessSettings() async {
-    try {
-      await _nativeChannel.invokeMethod('openUsageSettings');
-    } catch (_) {}
   }
 
   @override
@@ -140,10 +135,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       app: Firebase.app(),
       databaseURL: kDatabaseUrl,
     );
-    _cmdSub = db
-        .ref('devices/$_deviceId/remote_command')
-        .onValue
-        .listen((ev) {
+    _cmdSub = db.ref('devices/$_deviceId/remote_command').onValue.listen((ev) {
       final cmd = ev.snapshot.value?.toString();
       if (cmd == 'lock') {
         final nowIso = DateTime.now().toIso8601String();
@@ -168,19 +160,17 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     });
   }
 
-  Future<dynamic> _readNativeMonitor() async {
+  Future<dynamic> _readCallLogs() async {
     try {
       final res = await _nativeChannel.invokeMethod('getMonitorData');
       if (res is Map) {
-        final screenRaw = res['screen_usage'];
         final callsRaw = res['call_logs'];
-        final screenCount = screenRaw is List ? screenRaw.length : 0;
         final callCount = callsRaw is List ? callsRaw.length : 0;
-        _nativeStatus = 'Connected (Apps: $screenCount, Calls: $callCount)';
-        return res;
+        _callStatus = 'Connected (Calls: $callCount)';
+        return callsRaw;
       }
     } catch (_) {
-      _nativeStatus = 'Not linked yet';
+      _callStatus = 'Not linked yet';
     }
     return null;
   }
@@ -198,8 +188,9 @@ class _TrackerHomePageState extends State<TrackerHomePage>
   }
 
   Future<void> _syncNow() async {
-    if (!mounted) return;
-    setState(() => _status = 'Syncing...');
+    if (!mounted || _isSyncing) return;
+    _isSyncing = true;
+    setState(() => _status = 'Auto-Syncing...');
     try {
       _batteryLevel = await _battery.batteryLevel;
 
@@ -254,7 +245,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         }
       }
 
-      final nativeData = await _readNativeMonitor();
+      final callLogs = await _readCallLogs();
       final db = FirebaseDatabase.instanceFor(
         app: Firebase.app(),
         databaseURL: kDatabaseUrl,
@@ -270,16 +261,12 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         'first_lock_at': _firstLockAt ?? 'Pending',
         'last_lock_at': _lastLockAt ?? 'Pending',
         'stationary_since': (_lastMovedAt ?? now).toIso8601String(),
+        'call_recording_status': 'Android 10+ OS restricted',
         'updated_at': nowIso,
       };
 
-      if (nativeData is Map) {
-        if (nativeData['screen_usage'] != null) {
-          updates['screen_usage'] = nativeData['screen_usage'];
-        }
-        if (nativeData['call_logs'] != null) {
-          updates['call_logs'] = nativeData['call_logs'];
-        }
+      if (callLogs != null) {
+        updates['call_logs'] = callLogs;
       }
 
       await db.ref('devices/$_deviceId').update(updates);
@@ -297,11 +284,13 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       if (!mounted) return;
       setState(() {
         _status =
-            'Auto-Synced (${now.hour}:${now.minute.toString().padLeft(2, '0')})';
+            'Auto-Synced every 60s (${now.hour}:${now.minute.toString().padLeft(2, '0')})';
       });
     } catch (e) {
       if (!mounted) return;
       setState(() => _status = 'Sync error: $e');
+    } finally {
+      _isSyncing = false;
     }
   }
 
@@ -365,21 +354,11 @@ class _TrackerHomePageState extends State<TrackerHomePage>
             const SizedBox(height: 6),
             Text('Lock Status: $_lockStatus'),
             const SizedBox(height: 6),
-            Text('Native Monitor: $_nativeStatus'),
+            Text('Call Logs: $_callStatus'),
             const SizedBox(height: 20),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                FilledButton(
-                  onPressed: _syncNow,
-                  child: const Text('Sync Now'),
-                ),
-                OutlinedButton(
-                  onPressed: _openUsageAccessSettings,
-                  child: const Text('Grant Usage Access'),
-                ),
-              ],
+            FilledButton(
+              onPressed: _syncNow,
+              child: const Text('Sync Now'),
             ),
           ],
         ),
