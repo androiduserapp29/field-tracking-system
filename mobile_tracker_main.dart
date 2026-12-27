@@ -6,12 +6,23 @@ import 'package:geolocator/geolocator.dart';
 
 const String kDatabaseUrl =
     'https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app';
+const String kProjectId = 'kitchener-field-tracker';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   String? initError;
   try {
-    await Firebase.initializeApp();
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(
+        options: const FirebaseOptions(
+          apiKey: 'AIzaSyDummyKeyForRtdbOnly',
+          appId: '1:000000000000:android:0000000000000000',
+          messagingSenderId: '000000000000',
+          projectId: kProjectId,
+          databaseURL: kDatabaseUrl,
+        ),
+      );
+    }
   } catch (e) {
     initError = e.toString();
   }
@@ -76,7 +87,8 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
         pos = await Geolocator.getCurrentPosition(
           desiredAccuracy: LocationAccuracy.high,
         );
-        _coords = '${pos.latitude.toStringAsFixed(6)}, ${pos.longitude.toStringAsFixed(6)}';
+        _coords =
+            '${pos.latitude.toStringAsFixed(6)}, ${pos.longitude.toStringAsFixed(6)}';
       } else {
         _coords = 'Permission/GPS off';
       }
