@@ -107,10 +107,10 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       _lockStatus = 'Locked / Background';
       _firstLockAt ??= nowIso;
       _lastLockAt = nowIso;
-      _syncNow();
+      unawaited(_syncNow());
     } else if (state == AppLifecycleState.resumed) {
       _lockStatus = 'Unlocked';
-      _syncNow();
+      unawaited(_syncNow());
     }
   }
 
@@ -131,35 +131,37 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         _lockStatus = 'Locked (Remote)';
         _firstLockAt ??= nowIso;
         _lastLockAt = nowIso;
-        await db.ref('devices/$_deviceId').update({
+        await db.ref('devices/$_deviceId').update(<String, Object?>{
           'lock_status': _lockStatus,
           'first_lock_at': _firstLockAt,
           'last_lock_at': _lastLockAt,
           'remote_command_ack': 'lock_recorded',
         });
-        if (mounted) setState(() {});
+        if (!mounted) return;
+        setState(() {});
       } else if (cmd == 'unlock') {
         _lockStatus = 'Unlocked';
-        await db.ref('devices/$_deviceId').update({
+        await db.ref('devices/$_deviceId').update(<String, Object?>{
           'lock_status': _lockStatus,
           'remote_command_ack': 'unlock_recorded',
         });
-        if (mounted) setState(() {});
+        if (!mounted) return;
+        setState(() {});
       }
     });
   }
 
   Future> _tryReadNativeMonitor() async {
     try {
-      final res = await _nativeChannel.invokeMethod('getMonitorData');
-      if (res != null) {
+      final res = await _nativeChannel.invokeMethod<dynamic>('getMonitorData');
+      if (res is Map) {
         _nativeNote = 'Native connected';
         return Map<String, dynamic>.from(res);
       }
     } catch (_) {
       _nativeNote = 'Native channel pending';
     }
-    return {};
+    return <String, dynamic>{};
   }
 
   double _distanceMeters(double lat1, double lon1, double lat2, double lon2) {
@@ -260,7 +262,10 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       await db.ref('devices/$_deviceId').update(updates);
 
       if (pos != null) {
-        await db.ref('devices/$_deviceId/route_history').push().set({
+        await db
+            .ref('devices/$_deviceId/route_history')
+            .push()
+            .set(<String, Object?>{
           'lat': pos.latitude,
           'lng': pos.longitude,
           'time': nowIso,
@@ -269,12 +274,12 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         });
       }
 
-      if (mounted) {
-        setState(() => _status =
-            'Auto-Synced (${now.hour}:${now.minute.toString().padLeft(2, '0')})');
-      }
+      if (!mounted) return;
+      setState(() => _status =
+          'Auto-Synced (${now.hour}:${now.minute.toString().padLeft(2, '0')})');
     } catch (e) {
-      if (mounted) setState(() => _status = 'Sync error: $e');
+      if (!mounted) return;
+      setState(() => _status = 'Sync error: $e');
     }
   }
 
@@ -288,7 +293,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       _lastMovedAt = null;
     });
     _listenRemoteCommands();
-    _syncNow();
+    unawaited(_syncNow());
   }
 
   @override
