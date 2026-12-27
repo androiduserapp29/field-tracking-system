@@ -3,83 +3,101 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Field Tracking System</title>
+  <title>Kitchener Field Tracker Dashboard</title>
   <style>
-    body { font-family: Arial, sans-serif; max-width: 520px; margin: 30px auto; padding: 16px; background: #f5f7fb; }
-    .card { background: #fff; padding: 18px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.08); margin-bottom: 14px; }
-    input, button { width: 100%; padding: 10px; margin-top: 8px; border-radius: 6px; border: 1px solid #ccc; font-size: 15px; }
-    button { background: #1a73e8; color: #fff; border: none; cursor: pointer; font-weight: bold; }
-    button.duty-on { background: #188038; }
-    button.duty-off { background: #c5221f; }
-    .log { font-size: 13px; max-height: 220px; overflow-y: auto; background: #111; color: #0f0; padding: 10px; border-radius: 6px; }
+    body { font-family: Arial, sans-serif; margin: 20px; background: #f4f6f8; color: #111; }
+    .card { background: #fff; padding: 16px; border-radius: 10px; margin-bottom: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+    table { width: 100%; border-collapse: collapse; background: #fff; }
+    th, td { padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: left; font-size: 14px; }
+    th { background: #111827; color: #fff; }
+    .stop-alert { color: #b91c1c; font-weight: bold; }
+    button { padding: 6px 10px; margin-right: 6px; cursor: pointer; }
   </style>
 </head>
 <body>
-  <div class="card" id="loginBox">
-    <h2>Staff Login</h2>
-    <input id="staffName" placeholder="अपना नाम लिखें (जैसे Rahul)" />
-    <button onclick="login()">Login करें</button>
+  <div class="card">
+    <h2>Kitchener Field Tracker — Live Dashboard</h2>
+    <p id="status">Firebase Realtime Database से जुड़ रहा है...</p>
   </div>
 
-  <div class="card" id="appBox" style="display:none;">
-    <h3 id="welcome"></h3>
-    <p>Status: <strong id="statusText">Off Duty</strong></p>
-    <button id="dutyBtn" class="duty-on" onclick="toggleDuty()">On Duty चालू करें</button>
-    <p id="coords">Location: अभी नहीं ली गई</p>
-    <h4>Live History</h4>
-    <div class="log" id="logBox"></div>
+  <div class="card">
+    <table>
+      <thead>
+        <tr>
+          <th>Salesman</th>
+          <th>GPS (Lat, Lng)</th>
+          <th>Battery</th>
+          <th>Lock Status</th>
+          <th>5-Min Stop</th>
+          <th>Last Update</th>
+          <th>Remote Control</th>
+        </tr>
+      </thead>
+      <tbody id="rows">
+        <tr><td colspan="7">अभी कोई डेटा नहीं मिला</td></tr>
+      </tbody>
+    </table>
   </div>
 
-  <script>
-    let watchId = null;
-    let isOnDuty = false;
-    let currentUser = "";
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-    function addLog(msg) {
-      const box = document.getElementById("logBox");
-      const time = new Date().toLocaleTimeString();
-      box.innerHTML = `[${time}] ${msg}<br>` + box.innerHTML;
-    }
+    const firebaseConfig = {
+      apiKey: "PASTE_YOUR_API_KEY_HERE",
+      authDomain: "kitchener-field-tracker.firebaseapp.com",
+      databaseURL: "https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "kitchener-field-tracker",
+      storageBucket: "kitchener-field-tracker.firebasestorage.app",
+      messagingSenderId: "783099267172",
+      appId: "1:783099267172:web:f9d62012dfcc5a4bd968c1",
+      measurementId: "G-5HQ57GV8ZE"
+    };
 
-    function login() {
-      const name = document.getElementById("staffName").value.trim();
-      if (!name) return alert("कृपया नाम लिखें");
-      currentUser = name;
-      document.getElementById("loginBox").style.display = "none";
-      document.getElementById("appBox").style.display = "block";
-      document.getElementById("welcome").innerText = "नमस्ते, " + name;
-      addLog("Login सफल");
-    }
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const statusEl = document.getElementById("status");
+    const tbody = document.getElementById("rows");
 
-    function toggleDuty() {
-      const btn = document.getElementById("dutyBtn");
-      if (!isOnDuty) {
-        if (!navigator.geolocation) return alert("इस ब्राउज़र में GPS उपलब्ध नहीं है");
-        isOnDuty = true;
-        btn.innerText = "Off Duty करें";
-        btn.className = "duty-off";
-        document.getElementById("statusText").innerText = "On Duty";
-        addLog("Duty शुरू हुई");
+    window.sendCommand = async (deviceId, action) => {
+      await set(ref(db, `commands/${deviceId}`), { action, updatedAt: Date.now() });
+      alert(`${deviceId} के लिए "${action}" कमांड भेज दी गई है।`);
+    };
 
-        watchId = navigator.geolocation.watchPosition(
-          (pos) => {
-            const { latitude, longitude, accuracy } = pos.coords;
-            const text = `Lat: ${latitude.toFixed(5)}, Lng: ${longitude.toFixed(5)} (±${Math.round(accuracy)}m)`;
-            document.getElementById("coords").innerText = "Location: " + text;
-            addLog(`${currentUser} -> ${text}`);
-          },
-          (err) => addLog("GPS Error: " + err.message),
-          { enableHighAccuracy: true, maximumAge: 5000 }
-        );
-      } else {
-        isOnDuty = false;
-        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
-        btn.innerText = "On Duty चालू करें";
-        btn.className = "duty-on";
-        document.getElementById("statusText").innerText = "Off Duty";
-        addLog("Duty बंद हुई");
+    onValue(ref(db, "devices"), (snap) => {
+      const data = snap.val();
+      statusEl.textContent = "Connected to Realtime Database (asia-southeast1)";
+      if (!data) {
+        tbody.innerHTML = '<tr><td colspan="7">अभी कोई डिवाइस डेटा नहीं आया है</td></tr>';
+        return;
       }
-    }
+
+      tbody.innerHTML = Object.entries(data).map(([id, d]) => {
+        const stopped5m = d.stoppedOver5Min ? '<span class="stop-alert">STOPPED &gt; 5m</span>' : 'Moving / OK';
+        const lat = d.lat ?? "-";
+        const lng = d.lng ?? "-";
+        const bat = d.battery != null ? `${d.battery}%` : "-";
+        const lock = d.locked ? "Locked" : "Unlocked";
+        const time = d.updatedAt ? new Date(d.updatedAt).toLocaleTimeString() : "-";
+
+        return `
+          <tr>
+            <td>${d.name || id}</td>
+            <td>${lat}, ${lng}</td>
+            <td>${bat}</td>
+            <td>${lock}</td>
+            <td>${stopped5m}</td>
+            <td>${time}</td>
+            <td>
+              <button onclick="sendCommand('${id}', 'lock')">Lock</button>
+              <button onclick="sendCommand('${id}', 'unlock')">Unlock</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }, (err) => {
+      statusEl.textContent = `Error: ${err.message}`;
+    });
   </script>
 </body>
 </html>
