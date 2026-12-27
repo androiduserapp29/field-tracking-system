@@ -45,6 +45,9 @@
     button.lock { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
     button.unlock { background: #dcfce7; border-color: #86efac; color: #166534; }
     .sub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+    .search-input { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; margin-bottom: 10px; }
+    .table-scroll { max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .table-scroll th { position: sticky; top: 0; z-index: 1; }
   </style>
 </head>
 <body>
@@ -96,10 +99,25 @@
       </div>
 
       <div class="card">
-        <h2>6. Call Logs &amp; Call Recording</h2>
+        <h2>6. Call Logs (Last 7 Days) &amp; Call Recording</h2>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Contact / Number / Type</th><th>Time / Dur</th><th>Recording</th></tr></thead>
+            <tbody id="callRows"><tr><td colspan="3" class="muted">No call_logs data yet</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+        <h2 style="margin:0;">7. Synced Phone Contacts (<span id="contactCount">0</span>)</h2>
+      </div>
+      <input type="text" id="contactSearch" class="search-input" placeholder="Search contact by name or phone number..." />
+      <div class="table-scroll">
         <table>
-          <thead><tr><th>Number / Type</th><th>Time / Dur</th><th>Recording</th></tr></thead>
-          <tbody id="callRows"><tr><td colspan="3" class="muted">No call_logs data yet</td></tr></tbody>
+          <thead><tr><th>Name</th><th>Phone</th></tr></thead>
+          <tbody id="contactRows"><tr><td colspan="2" class="muted">No contacts synced yet</td></tr></tbody>
         </table>
       </div>
     </section>
@@ -120,6 +138,15 @@
 
     let devicesData = {};
     let selectedId = "sales_phone_1";
+    let contactFilter = "";
+
+    function escapeHtml(v) {
+      return String(v ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
 
     function parseCoords(d) {
       if (typeof d.lat === "number" && typeof d.lng === "number") return [d.lat, d.lng];
@@ -136,6 +163,22 @@
       return `${Math.floor(m / 60)}h ${m % 60}m`;
     }
 
+    function renderContacts(d) {
+      const rawContacts = Array.isArray(d.contacts) ? d.contacts : Object.values(d.contacts || {});
+      const q = contactFilter.trim().toLowerCase();
+      const filtered = q
+        ? rawContacts.filter((c) =>
+            String(c?.name || "").toLowerCase().includes(q) ||
+            String(c?.phone || "").toLowerCase().includes(q)
+          )
+        : rawContacts;
+
+      document.getElementById("contactCount").textContent = filtered.length;
+      document.getElementById("contactRows").innerHTML = filtered.length
+        ? filtered.map((c) => `<tr><td><strong>${escapeHtml(c?.name || "Unknown")}</strong></td><td>${escapeHtml(c?.phone || "-")}</td></tr>`).join("")
+        : `<tr><td colspan="2" class="muted">${rawContacts.length ? "No matching contacts" : "No contacts synced yet"}</td></tr>`;
+    }
+
     function renderAll() {
       const ids = Object.keys(devicesData);
       if (!selectedId && ids.length) selectedId = ids[0];
@@ -149,12 +192,12 @@
           ? `<span class="badge warn">Stale ${ageMin}m</span>`
           : `<span class="badge ok">Live</span>`;
         return `
-          <div class="device-item ${id === selectedId ? "active" : ""}" data-id="${id}">
+          <div class="device-item ${id === selectedId ? "active" : ""}" data-id="${escapeHtml(id)}">
             <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong>${d.name || id}</strong>
+              <strong>${escapeHtml(d.name || id)}</strong>
               ${staleBadge}
             </div>
-            <div class="muted">Battery: ${d.battery ?? "-"}% • Lock: ${d.lock_status || "-"}</div>
+            <div class="muted">Battery: ${escapeHtml(d.battery ?? "-")}% • Lock: ${escapeHtml(d.lock_status || "-")}</div>
           </div>
         `;
       }).join("") : "No devices in Firebase";
@@ -178,7 +221,7 @@
           routePts.push([pt.lat, pt.lng]);
           if (pt.stopped_5m || (pt.stop_seconds && pt.stop_seconds >= 300)) {
             L.circleMarker([pt.lat, pt.lng], { radius: 10, color: "#dc2626", fillColor: "#dc2626", fillOpacity: 0.65 })
-              .bindPopup(`5m+ Stop: ${pt.time || ""}`)
+              .bindPopup(`5m+ Stop: ${escapeHtml(pt.time || "")}`)
               .addTo(layerGroup);
           }
         }
@@ -187,7 +230,7 @@
       const cur = parseCoords(d);
       if (cur) {
         routePts.push(cur);
-        L.marker(cur).bindPopup(`<b>${d.name || selectedId}</b><br/>Battery: ${d.battery ?? "-"}%`).addTo(layerGroup);
+        L.marker(cur).bindPopup(`<b>${escapeHtml(d.name || selectedId)}</b><br/>Battery: ${escapeHtml(d.battery ?? "-")}%`).addTo(layerGroup);
         map.setView(cur, 14);
       }
       if (routePts.length > 1) {
@@ -198,20 +241,31 @@
       const usage = d.screen_usage || {};
       const uEntries = Object.entries(usage);
       document.getElementById("screenRows").innerHTML = uEntries.length
-        ? uEntries.map(([appName, mins]) => `<tr><td>${appName}</td><td>${formatMins(mins)}</td></tr>`).join("")
+        ? uEntries.map(([appName, mins]) => `<tr><td>${escapeHtml(appName)}</td><td>${escapeHtml(formatMins(mins))}</td></tr>`).join("")
         : `<tr><td colspan="2" class="muted">No screen_usage data yet (Pending / OS permission)</td></tr>`;
 
-      // 6. Call logs & recording
+      // 6. Call logs with contact name + recording status
       const calls = Array.isArray(d.call_logs) ? d.call_logs : Object.values(d.call_logs || {});
       document.getElementById("callRows").innerHTML = calls.length
         ? calls.map((c) => {
             const recHtml = c.recording_url
-              ? `<a href="${c.recording_url}" target="_blank" rel="noopener">Listen / Download</a>`
-              : `<span class="badge warn">${c.recording_status || "Not Available"}</span>`;
-            return `<tr><td>${c.number || "-"} (${c.type || "-"})</td><td>${c.time || "-"} / ${c.duration || "-"}</td><td>${recHtml}</td></tr>`;
+              ? `<a href="${escapeHtml(c.recording_url)}" target="_blank" rel="noopener">Listen / Download</a>`
+              : `<span class="badge warn">${escapeHtml(c.recording_status || "OS Restricted")}</span>`;
+            const namePart = c.contact_name && c.contact_name !== "Unknown"
+              ? `<strong>${escapeHtml(c.contact_name)}</strong><br/><span class="muted">${escapeHtml(c.number || "-")}</span>`
+              : `<strong>${escapeHtml(c.number || "-")}</strong>`;
+            return `<tr><td>${namePart} (${escapeHtml(c.type || "-")})</td><td>${escapeHtml(c.time || "-")} / ${escapeHtml(c.duration || "-")}</td><td>${recHtml}</td></tr>`;
           }).join("")
         : `<tr><td colspan="3" class="muted">No call_logs data yet (Pending / OS restriction)</td></tr>`;
+
+      // 7. Contacts
+      renderContacts(d);
     }
+
+    document.getElementById("contactSearch").addEventListener("input", (e) => {
+      contactFilter = e.target.value || "";
+      renderContacts(devicesData[selectedId] || {});
+    });
 
     document.getElementById("deviceList").addEventListener("click", (e) => {
       const item = e.target.closest(".device-item");
