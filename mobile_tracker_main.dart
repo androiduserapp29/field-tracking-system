@@ -5,11 +5,13 @@ import 'package:battery_plus/battery_plus.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
 const String kDatabaseUrl =
     'https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app';
 const String kProjectId = 'kitchener-field-tracker';
+const MethodChannel _nativeChannel = MethodChannel('kitchener/native_monitor');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -58,6 +60,9 @@ class TrackerHomePage extends StatefulWidget {
 class _TrackerHomePageState extends State<TrackerHomePage>
     with WidgetsBindingObserver {
   final Battery _battery = Battery();
+  final TextEditingController _deviceController =
+      TextEditingController(text: 'sales_phone_1');
+
   Timer? _syncTimer;
   StreamSubscription<DatabaseEvent>? _cmdSub;
 
@@ -72,6 +77,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
   String? _firstLockAt;
   String? _lastLockAt;
   String? _lastDayKey;
+  String _nativeNote = 'Waiting for native module';
 
   @override
   void initState() {
@@ -88,7 +94,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final nowIso = DateTime.now().toIso8601String();
-    final dayKey = DateTime.now().toIso8601String().substring(0, 10);
+    final dayKey = nowIso.substring(0, 10);
     if (_lastDayKey != dayKey) {
       _lastDayKey = dayKey;
       _firstLockAt = null;
@@ -109,12 +115,16 @@ class _TrackerHomePageState extends State<TrackerHomePage>
   }
 
   void _listenRemoteCommands() {
+    _cmdSub?.cancel();
     if (widget.initError != null) return;
     final db = FirebaseDatabase.instanceFor(
       app: Firebase.app(),
       databaseURL: kDatabaseUrl,
     );
-    _cmdSub = db.ref('devices/$_deviceId/remote_command').onValue.listen((ev) async {
+    _cmdSub = db
+        .ref('devices/$_deviceId/remote_command')
+        .onValue
+        .listen((ev) async {
       final cmd = ev.snapshot.value?.toString();
       if (cmd == 'lock') {
         final nowIso = DateTime.now().toIso8601String();
@@ -137,6 +147,19 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         if (mounted) setState(() {});
       }
     });
+  }
+
+  Future> _tryReadNativeMonitor() async {
+    try {
+      final res = await _nativeChannel.invokeMethod('getMonitorData');
+      if (res != null) {
+        _nativeNote = 'Native connected';
+        return Map<String, dynamic>.from(res);
+      }
+    } catch (_) {
+      _nativeNote = 'Native channel pending';
+    }
+    return {};
   }
 
   double _distanceMeters(double lat1, double lon1, double lat2, double lon2) {
@@ -208,12 +231,13 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         }
       }
 
+      final nativeData = await _tryReadNativeMonitor();
       final db = FirebaseDatabase.instanceFor(
         app: Firebase.app(),
         databaseURL: kDatabaseUrl,
       );
 
-      await db.ref('devices/$_deviceId').update({
+      final updates = <String, Object?>{
         'name': _deviceId,
         'battery': _batteryLevel,
         'coords': _coords,
@@ -224,7 +248,16 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         'last_lock_at': _lastLockAt ?? 'Pending',
         'stationary_since': (_lastMovedAt ?? now).toIso8601String(),
         'updated_at': nowIso,
-      });
+      };
+
+      if (nativeData['screen_usage'] != null) {
+        updates['screen_usage'] = nativeData['screen_usage'];
+      }
+      if (nativeData['call_logs'] != null) {
+        updates['call_logs'] = nativeData['call_logs'];
+      }
+
+      await db.ref('devices/$_deviceId').update(updates);
 
       if (pos != null) {
         await db.ref('devices/$_deviceId/route_history').push().set({
@@ -236,16 +269,33 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         });
       }
 
-      if (mounted) setState(() => _status = 'Auto-Synced (${now.hour}:${now.minute.toString().padLeft(2, '0')})');
+      if (mounted) {
+        setState(() => _status =
+            'Auto-Synced (${now.hour}:${now.minute.toString().padLeft(2, '0')})');
+      }
     } catch (e) {
       if (mounted) setState(() => _status = 'Sync error: $e');
     }
+  }
+
+  void _applyDeviceId() {
+    final clean = _deviceController.text.trim();
+    if (clean.isEmpty) return;
+    setState(() {
+      _deviceId = clean;
+      _lastLat = null;
+      _lastLng = null;
+      _lastMovedAt = null;
+    });
+    _listenRemoteCommands();
+    _syncNow();
   }
 
   @override
   void dispose() {
     _syncTimer?.cancel();
     _cmdSub?.cancel();
+    _deviceController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -259,13 +309,36 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _deviceController,
+                    decoration: const InputDecoration(
+                      labelText: 'Salesman / Device ID (e.g. sales_phone_2)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _applyDeviceId,
+                  child: const Text('Save ID'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text('Active ID: $_deviceId'),
+            const SizedBox(height: 6),
             Text('Status: $_status'),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text('Battery: ${_batteryLevel >= 0 ? '$_batteryLevel%' : '-'}'),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text('Location: $_coords'),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text('Lock Status: $_lockStatus'),
+            const SizedBox(height: 6),
+            Text('Native: $_nativeNote'),
             const SizedBox(height: 20),
             FilledButton(
               onPressed: _syncNow,
