@@ -1,13 +1,14 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kitchener Field Tracker — Full 6-Point Dashboard</title>
+  <title>Kitchener Field Tracker — Sales Team Command Center</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     :root {
       --bg: #0f172a;
+      --surface: #f1f5f9;
       --card: #ffffff;
       --border: #e2e8f0;
       --muted: #64748b;
@@ -17,45 +18,60 @@
       --primary: #1d4ed8;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #f1f5f9; color: #0f172a; }
-    header { background: var(--bg); color: #fff; padding: 16px 22px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
-    header h1 { margin: 0; font-size: 19px; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--surface); color: #0f172a; }
+    header { background: var(--bg); color: #fff; padding: 14px 20px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    header h1 { margin: 0; font-size: 18px; }
     .pill { background: rgba(255,255,255,.14); padding: 6px 12px; border-radius: 999px; font-size: 12px; }
-    main { max-width: 1360px; margin: 18px auto; padding: 0 14px 36px; display: grid; gap: 14px; }
-    .grid-2 { display: grid; grid-template-columns: 360px 1fr; gap: 14px; }
-    @media (max-width: 980px) { .grid-2 { grid-template-columns: 1fr; } }
+    main { max-width: 1380px; margin: 16px auto; padding: 0 14px 36px; display: grid; gap: 14px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
     .card h2 { margin: 0 0 10px; font-size: 15px; }
-    #map { width: 100%; height: 430px; border-radius: 10px; border: 1px solid var(--border); }
-    .device-item { border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-bottom: 8px; cursor: pointer; background: #fff; }
-    .device-item.active { border-color: var(--primary); background: #eff6ff; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .hidden { display: none !important; }
+
+    /* Badges & Buttons */
     .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
     .ok { background: #dcfce7; color: #166534; }
     .warn { background: #fef3c7; color: #92400e; }
     .danger { background: #fee2e2; color: #991b1b; }
-    .muted { color: var(--muted); font-size: 12px; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+    button { padding: 7px 11px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font-weight: 600; font-size: 12px; cursor: pointer; }
+    button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    button.lock { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
+    button.unlock { background: #dcfce7; border-color: #86efac; color: #166534; }
+    button.back { background: #0f172a; border-color: #0f172a; color: #fff; }
+
+    /* Home Grid (25-30 Salesmen Cards) */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
     .kpi { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: #f8fafc; }
     .kpi .l { font-size: 11px; color: var(--muted); }
-    .kpi .v { font-size: 18px; font-weight: 700; margin-top: 3px; }
+    .kpi .v { font-size: 20px; font-weight: 800; margin-top: 2px; }
+    .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    .search-input { width: 100%; max-width: 340px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; }
+    .sales-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: 12px; margin-top: 12px; }
+    .sales-card {
+      border: 1px solid var(--border); border-radius: 12px; padding: 14px; background: #fff;
+      cursor: pointer; transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+    }
+    .sales-card:hover { transform: translateY(-2px); border-color: var(--primary); box-shadow: 0 6px 18px rgba(15,23,42,.08); }
+    .sales-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .sales-name { font-size: 15px; font-weight: 800; }
+    .bat-row { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+    .bat-bar { height: 7px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin-bottom: 10px; }
+    .bat-fill { height: 100%; border-radius: 999px; }
+    .sync-box { font-size: 12px; color: #334155; background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; }
+
+    /* Detail View */
+    #map { width: 100%; height: 430px; border-radius: 10px; border: 1px solid var(--border); }
+    .sub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { padding: 9px 10px; border-top: 1px solid var(--border); text-align: left; }
     th { background: #0f172a; color: #fff; font-size: 12px; }
-    button { padding: 6px 10px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; font-weight: 600; font-size: 12px; cursor: pointer; margin-right: 4px; }
-    button.lock { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
-    button.unlock { background: #dcfce7; border-color: #86efac; color: #166534; }
-    .sub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
-    .search-input { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; margin-bottom: 10px; }
     .table-scroll { max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
     .table-scroll th { position: sticky; top: 0; z-index: 1; }
-
-    /* Calendar & Stoppage UI */
-    .cal-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
     .cal-strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; }
-    .day-btn { min-width: 74px; padding: 8px 8px; border-radius: 9px; border: 1px solid var(--border); background: #f8fafc; text-align: center; cursor: pointer; flex: 0 0 auto; }
-    .day-btn.active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+    .day-btn { min-width: 74px; padding: 8px; border-radius: 9px; border: 1px solid var(--border); background: #f8fafc; text-align: center; cursor: pointer; flex: 0 0 auto; }
+    .day-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .day-btn .d-sub { font-size: 10px; opacity: .85; margin-top: 2px; }
-    .day-btn .d-dot { display: inline-block; width: 6px; height: 6px; border-radius: 999px; background: #16a34a; margin-top: 4px; }
+    .day-btn .d-dot { display: inline-block; width: 6px; height: 6px; border-radius: 999px; background: var(--ok); margin-top: 4px; }
     .day-btn.active .d-dot { background: #fde047; }
     .stop-tag {
       background: #dc2626; color: #fff; font-weight: 700; font-size: 11px;
@@ -63,108 +79,147 @@
       box-shadow: 0 2px 6px rgba(0,0,0,.35); white-space: nowrap;
     }
     .arrow-icon { background: transparent; border: none; }
+    .stale-banner { background: #fef3c7; border: 1px solid #fcd34d; color: #92400e; padding: 9px 12px; border-radius: 9px; font-size: 13px; font-weight: 600; margin-bottom: 10px; }
   </style>
 </head>
 <body>
   <header>
     <div>
-      <h1>Kitchener Field Tracker — Live 6-Point Command Center</h1>
-      <div class="muted" style="color:#cbd5e1;">Firebase Realtime DB (asia-southeast1) • 12 AM–12 AM Daily Route &amp; Stops</div>
+      <h1>Kitchener Field Tracker — Sales Team Command Center</h1>
+      <div class="muted" style="color:#cbd5e1;">25–30 Salesmen Overview • Live GPS, Battery, Calls &amp; 30-Day History</div>
     </div>
     <div id="connPill" class="pill">Connecting...</div>
   </header>
 
   <main>
-    <section class="grid-2">
+    <!-- ==================== HOME VIEW: ALL SALESMEN CARDS ==================== -->
+    <section id="homeView">
       <div class="card">
-        <h2>Devices (15–20 Salesmen)</h2>
-        <div id="deviceList" class="muted">Loading devices...</div>
+        <div class="kpi-grid">
+          <div class="kpi"><div class="l">Total Salesmen</div><div class="v" id="hTotal">0</div></div>
+          <div class="kpi"><div class="l">Live (≤ 3 min)</div><div class="v" style="color:#16a34a;" id="hLive">0</div></div>
+          <div class="kpi"><div class="l">Stale (&gt; 3 min)</div><div class="v" style="color:#d97706;" id="hStale">0</div></div>
+          <div class="kpi"><div class="l">Low Battery (&lt; 25%)</div><div class="v" style="color:#dc2626;" id="hLowBat">0</div></div>
+        </div>
       </div>
 
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <h2 style="margin:0;">Live Route Map &amp; 5-Min Red Stop Marks — <span id="selectedTitle">-</span></h2>
-          <div>
-            <button class="lock" id="btnLock">Lock</button>
-            <button class="unlock" id="btnUnlock">Unlock</button>
+      <div class="card" style="margin-top:14px;">
+        <div class="toolbar">
+          <input type="text" id="homeSearch" class="search-input" placeholder="Search salesman by name or ID..." />
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="filter-btn active" data-filter="all">All</button>
+            <button class="filter-btn" data-filter="live">Live</button>
+            <button class="filter-btn" data-filter="stale">Stale</button>
+            <button class="filter-btn" data-filter="low">Low Battery</button>
           </div>
         </div>
+        <div id="salesGrid" class="sales-grid">
+          <div class="muted">Loading salesmen cards...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== DETAIL VIEW: SELECTED SALESMAN ==================== -->
+    <section id="detailView" class="hidden">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <button class="back" id="btnBack">← All Salesmen</button>
+            <div>
+              <h2 style="margin:0;font-size:17px;" id="selectedTitle">-</h2>
+              <div class="muted" id="selectedSub">Last Auto Sync: -</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="lock" id="btnLock">Flag Lock</button>
+            <button class="unlock" id="btnUnlock">Flag Unlock</button>
+          </div>
+        </div>
+        <div id="staleBanner" class="stale-banner hidden" style="margin-top:10px;"></div>
+      </div>
+
+      <div class="card" style="margin-top:14px;">
+        <h2>Live Route Map &amp; 5-Min+ Red Stop Marks</h2>
         <div id="map"></div>
       </div>
-    </section>
 
-    <!-- 1-Month Calendar & Daily Route/Stop Summary -->
-    <section class="card">
-      <div class="cal-toolbar">
-        <div>
-          <h2 style="margin:0;">Last 30 Days Calendar (12:00 AM → 11:59:59 PM Daily Summary)</h2>
-          <div class="muted">Kisi bhi date par click karke us din ka route, arrow direction, aur 5-min+ stop duration dekhein.</div>
+      <div class="card" style="margin-top:14px;">
+        <div class="toolbar" style="margin-bottom:10px;">
+          <div>
+            <h2 style="margin:0;">Last 30 Days Calendar (12:00 AM → 11:59:59 PM)</h2>
+            <div class="muted">Select a date to view route arrows and 5-minute+ stoppage durations.</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button id="btnToday">Today</button>
+            <input type="date" id="datePicker" class="search-input" style="width:auto;padding:6px 10px;" />
+          </div>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <button id="btnToday">Today</button>
-          <input type="date" id="datePicker" class="search-input" style="width:auto;margin:0;padding:6px 10px;" />
+        <div class="cal-strip" id="calendarStrip"></div>
+
+        <div class="kpi-grid" style="margin-top:10px;">
+          <div class="kpi"><div class="l">Selected Day</div><div class="v" id="dayLabel">-</div></div>
+          <div class="kpi"><div class="l">Route Distance</div><div class="v" id="dayDist">-</div></div>
+          <div class="kpi"><div class="l">5-Min+ Stoppages</div><div class="v" id="dayStopCount">-</div></div>
+          <div class="kpi"><div class="l">Total Stop Time</div><div class="v" id="dayStopTime">-</div></div>
+          <div class="kpi"><div class="l">Calls (7d Total)</div><div class="v" id="dayCallCount">-</div></div>
         </div>
-      </div>
 
-      <div class="cal-strip" id="calendarStrip"></div>
-
-      <div class="kpi-grid" style="margin-top:10px;">
-        <div class="kpi"><div class="l">Selected Day</div><div class="v" id="dayLabel">-</div></div>
-        <div class="kpi"><div class="l">Route Distance</div><div class="v" id="dayDist">-</div></div>
-        <div class="kpi"><div class="l">5-Min+ Stoppages</div><div class="v" id="dayStopCount">-</div></div>
-        <div class="kpi"><div class="l">Total Stop Time</div><div class="v" id="dayStopTime">-</div></div>
-        <div class="kpi"><div class="l">Calls on Day</div><div class="v" id="dayCallCount">-</div></div>
-      </div>
-
-      <div class="table-scroll" style="margin-top:12px;max-height:240px;">
-        <table>
-          <thead><tr><th>#</th><th>Stop Location</th><th>Arrival → Departure</th><th>Duration (5m+)</th></tr></thead>
-          <tbody id="stopRows"><tr><td colspan="4" class="muted">No 5-min+ stoppages recorded for this day</td></tr></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2>Selected Device Summary (1–5)</h2>
-      <div class="kpi-grid" id="kpiGrid">
-        <div class="kpi"><div class="l">1. Live Battery %</div><div class="v" id="kBat">-</div></div>
-        <div class="kpi"><div class="l">2. Live GPS &amp; Sync Age</div><div class="v" id="kGps">-</div></div>
-        <div class="kpi"><div class="l">3. Lock / Unlock Status</div><div class="v" id="kLock">-</div></div>
-        <div class="kpi"><div class="l">5. Morning First Lock</div><div class="v" id="kFirstLock">-</div></div>
-        <div class="kpi"><div class="l">5. Night Last Lock</div><div class="v" id="kLastLock">-</div></div>
-      </div>
-    </section>
-
-    <section class="sub-grid">
-      <div class="card">
-        <h2>4. Pure Din Ki Screen Summary (App Usage)</h2>
-        <table>
-          <thead><tr><th>App</th><th>Time</th></tr></thead>
-          <tbody id="screenRows"><tr><td colspan="2" class="muted">No screen_usage data yet</td></tr></tbody>
-        </table>
-      </div>
-
-      <div class="card">
-        <h2>6. Call Logs (Last 7 Days) &amp; Call Recording</h2>
-        <div class="table-scroll">
+        <div class="table-scroll" style="margin-top:12px;max-height:240px;">
           <table>
-            <thead><tr><th>Contact / Number / Type</th><th>Time / Smart Dur</th><th>Recording</th></tr></thead>
-            <tbody id="callRows"><tr><td colspan="3" class="muted">No call_logs data yet</td></tr></tbody>
+            <thead><tr><th>#</th><th>Stop Location</th><th>Arrival → Departure</th><th>Duration (5m+)</th></tr></thead>
+            <tbody id="stopRows"><tr><td colspan="4" class="muted">No 5-min+ stoppages recorded</td></tr></tbody>
           </table>
         </div>
       </div>
-    </section>
 
-    <section class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-        <h2 style="margin:0;">7. Synced Phone Contacts (<span id="contactCount">0</span>)</h2>
+      <div class="card" style="margin-top:14px;">
+        <h2>Device Summary</h2>
+        <div class="kpi-grid">
+          <div class="kpi"><div class="l">Live Battery %</div><div class="v" id="kBat">-</div></div>
+          <div class="kpi"><div class="l">Last Sync Time</div><div class="v" style="font-size:15px;" id="kSync">-</div></div>
+          <div class="kpi"><div class="l">Lock Status</div><div class="v" style="font-size:15px;" id="kLock">-</div></div>
+          <div class="kpi"><div class="l">First Lock / Unlock</div><div class="v" style="font-size:15px;" id="kFirstLock">-</div></div>
+          <div class="kpi"><div class="l">Last Lock / Update</div><div class="v" style="font-size:15px;" id="kLastLock">-</div></div>
+        </div>
       </div>
-      <input type="text" id="contactSearch" class="search-input" placeholder="Search contact by name or phone number..." />
-      <div class="table-scroll">
-        <table>
-          <thead><tr><th>Name</th><th>Phone</th></tr></thead>
-          <tbody id="contactRows"><tr><td colspan="2" class="muted">No contacts synced yet</td></tr></tbody>
-        </table>
+
+      <div class="sub-grid" style="margin-top:14px;">
+        <div class="card">
+          <h2>App Usage (Screen Summary)</h2>
+          <table>
+            <thead><tr><th>App</th><th>Time</th></tr></thead>
+            <tbody id="screenRows"><tr><td colspan="2" class="muted">No screen_usage data yet</td></tr></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="toolbar" style="margin-bottom:8px;">
+            <h2 style="margin:0;">Call Logs (Last 7 Days)</h2>
+            <select id="callTypeFilter" class="search-input" style="width:auto;padding:5px 8px;">
+              <option value="all">All Types</option>
+              <option value="incoming">Incoming</option>
+              <option value="outgoing">Outgoing</option>
+              <option value="missed">Missed</option>
+            </select>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th>Contact / Number</th><th>Time / Duration</th><th>Recording</th></tr></thead>
+              <tbody id="callRows"><tr><td colspan="3" class="muted">No call_logs data yet</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px;">
+        <h2 style="margin-bottom:8px;">Synced Phone Contacts (<span id="contactCount">0</span>)</h2>
+        <input type="text" id="contactSearch" class="search-input" style="max-width:100%;margin-bottom:10px;" placeholder="Search contact by name or phone number..." />
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Name</th><th>Phone</th></tr></thead>
+            <tbody id="contactRows"><tr><td colspan="2" class="muted">No contacts synced yet</td></tr></tbody>
+          </table>
+        </div>
       </div>
     </section>
   </main>
@@ -178,13 +233,14 @@
     const app = initializeApp({ databaseURL: DB_URL });
     const db = getDatabase(app, DB_URL);
 
-    const map = L.map("map").setView([12.966261, 77.592325], 13);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(map);
-    const layerGroup = L.layerGroup().addTo(map);
-
+    let map = null;
+    let layerGroup = null;
     let devicesData = {};
-    let selectedId = "sales_phone_1";
+    let selectedId = null;
+    let homeSearch = "";
+    let homeFilter = "all";
     let contactFilter = "";
+    let callTypeFilter = "all";
 
     function toDayKey(dateObj) {
       const y = dateObj.getFullYear();
@@ -192,7 +248,6 @@
       const d = String(dateObj.getDate()).padStart(2, "0");
       return `${y}-${m}-${d}`;
     }
-
     let selectedDayKey = toDayKey(new Date());
 
     function escapeHtml(v) {
@@ -203,21 +258,43 @@
         .replace(/"/g, "&quot;");
     }
 
-    function parseCoords(d) {
-      if (typeof d.lat === "number" && typeof d.lng === "number" && (d.lat !== 0 || d.lng !== 0)) return [d.lat, d.lng];
-      if (typeof d.coords === "string" && d.coords.includes(",")) {
-        const [a, b] = d.coords.split(",").map(Number);
-        if (!Number.isNaN(a) && !Number.isNaN(b)) return [a, b];
-      }
-      return null;
+    function formatShortTime(isoStr) {
+      if (!isoStr) return "Never";
+      const dt = new Date(isoStr);
+      if (Number.isNaN(dt.getTime())) return String(isoStr);
+      const time = dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
+      const date = dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+      return `${date}, ${time}`;
+    }
+
+    function syncAgeMinutes(isoStr) {
+      if (!isoStr) return null;
+      const t = Date.parse(isoStr);
+      if (Number.isNaN(t)) return null;
+      return Math.max(0, Math.round((Date.now() - t) / 60000));
+    }
+
+    function ageLabel(mins) {
+      if (mins === null) return "no sync";
+      if (mins === 0) return "just now";
+      if (mins < 60) return `${mins}m ago`;
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return m ? `${h}h ${m}m ago` : `${h}h ago`;
+    }
+
+    function batColor(pct) {
+      if (typeof pct !== "number") return "#94a3b8";
+      if (pct < 25) return "#dc2626";
+      if (pct < 50) return "#d97706";
+      return "#16a34a";
     }
 
     function formatDurationSmart(raw) {
       if (raw === null || raw === undefined || raw === "") return "-";
       let sec = 0;
-      if (typeof raw === "number") {
-        sec = raw;
-      } else {
+      if (typeof raw === "number") sec = raw;
+      else {
         const s = String(raw).trim().toLowerCase();
         const mSec = s.match(/^(\d+)\s*s$/);
         const mMin = s.match(/^(\d+)\s*m$/);
@@ -234,15 +311,6 @@
       const hrs = Math.floor(mins / 60);
       const remMin = mins % 60;
       return remMin ? `${hrs}h ${remMin}m` : `${hrs}h`;
-    }
-
-    function formatMins(secOrMin) {
-      if (typeof secOrMin === "number") {
-        const m = Math.round(secOrMin);
-        if (m < 60) return `${m}m`;
-        return `${Math.floor(m / 60)}h ${m % 60}m`;
-      }
-      return String(secOrMin || "-");
     }
 
     function haversineMeters(lat1, lon1, lat2, lon2) {
@@ -262,25 +330,21 @@
     }
 
     function computeStops(points) {
-      // Group consecutive points within 35m; keep clusters >= 300s (5 minutes)
       const stops = [];
       let cluster = null;
-
       for (const p of points) {
-        const t = p.ts;
-        if (!t) continue;
+        if (!p.ts) continue;
         if (!cluster) {
-          cluster = { lat: p.lat, lng: p.lng, startTs: t, endTs: t, startStr: p.timeStr, endStr: p.timeStr };
+          cluster = { lat: p.lat, lng: p.lng, startTs: p.ts, endTs: p.ts, startStr: p.timeStr, endStr: p.timeStr };
           continue;
         }
-        const dist = haversineMeters(cluster.lat, cluster.lng, p.lat, p.lng);
-        if (dist <= 35) {
-          cluster.endTs = t;
+        if (haversineMeters(cluster.lat, cluster.lng, p.lat, p.lng) <= 35) {
+          cluster.endTs = p.ts;
           cluster.endStr = p.timeStr;
         } else {
           const durSec = Math.round((cluster.endTs - cluster.startTs) / 1000);
           if (durSec >= 300) stops.push({ ...cluster, durSec });
-          cluster = { lat: p.lat, lng: p.lng, startTs: t, endTs: t, startStr: p.timeStr, endStr: p.timeStr };
+          cluster = { lat: p.lat, lng: p.lng, startTs: p.ts, endTs: p.ts, startStr: p.timeStr, endStr: p.timeStr };
         }
       }
       if (cluster) {
@@ -288,6 +352,76 @@
         if (durSec >= 300) stops.push({ ...cluster, durSec });
       }
       return stops;
+    }
+
+    function parseCoords(d) {
+      if (typeof d.lat === "number" && typeof d.lng === "number" && (d.lat !== 0 || d.lng !== 0)) return [d.lat, d.lng];
+      if (typeof d.coords === "string" && d.coords.includes(",")) {
+        const [a, b] = d.coords.split(",").map(Number);
+        if (!Number.isNaN(a) && !Number.isNaN(b)) return [a, b];
+      }
+      return null;
+    }
+
+    function ensureMap() {
+      if (map) return;
+      map = L.map("map").setView([12.966261, 77.592325], 13);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(map);
+      layerGroup = L.layerGroup().addTo(map);
+    }
+
+    function renderHome() {
+      const ids = Object.keys(devicesData).sort();
+      let liveCount = 0, staleCount = 0, lowBatCount = 0;
+
+      const cards = ids.map((id) => {
+        const d = devicesData[id] || {};
+        const name = d.name || id;
+        const bat = typeof d.battery === "number" ? d.battery : null;
+        const mins = syncAgeMinutes(d.updated_at);
+        const isLive = mins !== null && mins <= 3;
+
+        if (isLive) liveCount++;
+        else staleCount++;
+        if (bat !== null && bat < 25) lowBatCount++;
+
+        return { id, name, d, bat, mins, isLive };
+      });
+
+      document.getElementById("hTotal").textContent = ids.length;
+      document.getElementById("hLive").textContent = liveCount;
+      document.getElementById("hStale").textContent = staleCount;
+      document.getElementById("hLowBat").textContent = lowBatCount;
+
+      const q = homeSearch.trim().toLowerCase();
+      const filtered = cards.filter((c) => {
+        if (q && !c.name.toLowerCase().includes(q) && !c.id.toLowerCase().includes(q)) return false;
+        if (homeFilter === "live" && !c.isLive) return false;
+        if (homeFilter === "stale" && c.isLive) return false;
+        if (homeFilter === "low" && !(c.bat !== null && c.bat < 25)) return false;
+        return true;
+      });
+
+      const grid = document.getElementById("salesGrid");
+      grid.innerHTML = filtered.length ? filtered.map((c) => `
+        <div class="sales-card" data-open="${escapeHtml(c.id)}">
+          <div class="sales-card-top">
+            <div class="sales-name">${escapeHtml(c.name)}</div>
+            <span class="badge ${c.isLive ? "ok" : "warn"}">${c.isLive ? "Live" : ageLabel(c.mins)}</span>
+          </div>
+          <div class="bat-row">
+            <span>Battery</span>
+            <span style="color:${batColor(c.bat)};">${c.bat !== null ? c.bat + "%" : "-"}</span>
+          </div>
+          <div class="bat-bar">
+            <div class="bat-fill" style="width:${c.bat !== null ? Math.min(100, Math.max(0, c.bat)) : 0}%;background:${batColor(c.bat)};"></div>
+          </div>
+          <div class="sync-box">
+            <strong>Last Auto Sync:</strong><br/>
+            ${escapeHtml(formatShortTime(c.d.updated_at))} <span class="muted">(${escapeHtml(ageLabel(c.mins))})</span>
+          </div>
+        </div>
+      `).join("") : `<div class="muted">No salesmen match this filter.</div>`;
     }
 
     function renderCalendarStrip(historyArr) {
@@ -330,43 +464,35 @@
         : `<tr><td colspan="2" class="muted">${rawContacts.length ? "No matching contacts" : "No contacts synced yet"}</td></tr>`;
     }
 
-    function renderAll() {
-      const ids = Object.keys(devicesData);
-      if (!selectedId && ids.length) selectedId = ids[0];
-      if (!devicesData[selectedId] && ids.length) selectedId = ids[0];
-
-      const listEl = document.getElementById("deviceList");
-      listEl.innerHTML = ids.length ? ids.map((id) => {
-        const d = devicesData[id] || {};
-        const ageMin = d.updated_at ? Math.round((Date.now() - Date.parse(d.updated_at)) / 60000) : null;
-        const staleBadge = ageMin !== null && ageMin > 3
-          ? `<span class="badge warn">Stale ${ageMin}m</span>`
-          : `<span class="badge ok">Live</span>`;
-        return `
-          <div class="device-item ${id === selectedId ? "active" : ""}" data-id="${escapeHtml(id)}">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong>${escapeHtml(d.name || id)}</strong>
-              ${staleBadge}
-            </div>
-            <div class="muted">Battery: ${escapeHtml(d.battery ?? "-")}% • Lock: ${escapeHtml(d.lock_status || "-")}</div>
-          </div>
-        `;
-      }).join("") : "No devices in Firebase";
+    function renderDetail() {
+      if (!selectedId || !devicesData[selectedId]) return;
+      ensureMap();
+      setTimeout(() => map.invalidateSize(), 60);
 
       const d = devicesData[selectedId] || {};
-      document.getElementById("selectedTitle").textContent = d.name || selectedId || "-";
+      const mins = syncAgeMinutes(d.updated_at);
+      const syncText = `${formatShortTime(d.updated_at)} (${ageLabel(mins)})`;
 
-      const ageMin = d.updated_at ? Math.round((Date.now() - Date.parse(d.updated_at)) / 60000) : null;
-      document.getElementById("kBat").textContent = d.battery !== undefined ? `${d.battery}%` : "-";
-      document.getElementById("kGps").textContent = `${d.coords || `${d.lat ?? "-"}, ${d.lng ?? "-"}`} (${ageMin !== null ? ageMin + "m ago" : "no sync"})`;
+      document.getElementById("selectedTitle").textContent = d.name || selectedId;
+      document.getElementById("selectedSub").textContent = `Last Auto Sync: ${syncText}`;
+
+      const banner = document.getElementById("staleBanner");
+      if (mins !== null && mins > 3) {
+        banner.classList.remove("hidden");
+        banner.textContent = `⚠ Device last synced ${ageLabel(mins)} (${formatShortTime(d.updated_at)}). Check background battery setting or network on phone.`;
+      } else {
+        banner.classList.add("hidden");
+      }
+
+      document.getElementById("kBat").textContent = typeof d.battery === "number" ? `${d.battery}%` : "-";
+      document.getElementById("kSync").textContent = syncText;
       document.getElementById("kLock").textContent = d.lock_status || "Unknown";
-      document.getElementById("kFirstLock").textContent = d.first_lock_at || "Pending";
-      document.getElementById("kLastLock").textContent = d.last_lock_at || "Pending";
+      document.getElementById("kFirstLock").textContent = formatShortTime(d.first_lock_at);
+      document.getElementById("kLastLock").textContent = formatShortTime(d.last_lock_at);
 
       const rawHistory = Array.isArray(d.route_history) ? d.route_history : Object.values(d.route_history || {});
       renderCalendarStrip(rawHistory);
 
-      // Filter route points for selected day (12:00 AM to 11:59:59 PM)
       const dayPts = rawHistory
         .map((pt) => {
           if (typeof pt?.lat !== "number" || typeof pt?.lng !== "number") return null;
@@ -377,28 +503,22 @@
             lat: pt.lat,
             lng: pt.lng,
             ts: dt.getTime(),
-            timeStr: dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+            timeStr: dt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true })
           };
         })
         .filter(Boolean)
         .sort((a, b) => a.ts - b.ts);
 
-      // Distance calculation
       let distMeters = 0;
       for (let i = 1; i < dayPts.length; i++) {
         distMeters += haversineMeters(dayPts[i - 1].lat, dayPts[i - 1].lng, dayPts[i].lat, dayPts[i].lng);
       }
-      const distText = distMeters >= 1000 ? `${(distMeters / 1000).toFixed(2)} km` : `${Math.round(distMeters)} m`;
-
-      // Stoppages >= 5 mins
       const stops = computeStops(dayPts);
       const totalStopSec = stops.reduce((acc, s) => acc + s.durSec, 0);
-
-      // Calls count
       const calls = Array.isArray(d.call_logs) ? d.call_logs : Object.values(d.call_logs || {});
 
       document.getElementById("dayLabel").textContent = selectedDayKey;
-      document.getElementById("dayDist").textContent = dayPts.length ? distText : "0 m";
+      document.getElementById("dayDist").textContent = distMeters >= 1000 ? `${(distMeters / 1000).toFixed(2)} km` : `${Math.round(distMeters)} m`;
       document.getElementById("dayStopCount").textContent = String(stops.length);
       document.getElementById("dayStopTime").textContent = totalStopSec ? formatDurationSmart(totalStopSec) : "0s";
       document.getElementById("dayCallCount").textContent = String(calls.length);
@@ -414,13 +534,10 @@
           `).join("")
         : `<tr><td colspan="4" class="muted">No 5-min+ stoppages recorded on ${escapeHtml(selectedDayKey)}</td></tr>`;
 
-      // Map + Blue Route + Direction Arrows + Red Stop Duration Badges
       layerGroup.clearLayers();
       const latLngs = dayPts.map((p) => [p.lat, p.lng]);
-
       if (latLngs.length > 1) {
         L.polyline(latLngs, { color: "#1d4ed8", weight: 4 }).addTo(layerGroup);
-        // Add directional arrows along route
         const step = Math.max(1, Math.floor(latLngs.length / 10));
         for (let i = 0; i < latLngs.length - 1; i += step) {
           const [lat1, lng1] = latLngs[i];
@@ -455,18 +572,20 @@
         else map.setView(cur, 14);
       }
 
-      // 4. Screen summary
       const usage = d.screen_usage || {};
       const uEntries = Object.entries(usage);
       document.getElementById("screenRows").innerHTML = uEntries.length
-        ? uEntries.map(([appName, mins]) => `<tr><td>${escapeHtml(appName)}</td><td>${escapeHtml(formatMins(mins))}</td></tr>`).join("")
-        : `<tr><td colspan="2" class="muted">No screen_usage data yet (Pending / OS permission)</td></tr>`;
+        ? uEntries.map(([appName, v]) => `<tr><td>${escapeHtml(appName)}</td><td>${escapeHtml(String(v))}</td></tr>`).join("")
+        : `<tr><td colspan="2" class="muted">No screen_usage data yet</td></tr>`;
 
-      // 6. Call logs with contact name + smart duration
-      document.getElementById("callRows").innerHTML = calls.length
-        ? calls.map((c) => {
+      const filteredCalls = callTypeFilter === "all"
+        ? calls
+        : calls.filter((c) => String(c.type || "").toLowerCase().includes(callTypeFilter));
+
+      document.getElementById("callRows").innerHTML = filteredCalls.length
+        ? filteredCalls.map((c) => {
             const recHtml = c.recording_url
-              ? `<a href="${escapeHtml(c.recording_url)}" target="_blank" rel="noopener">Listen / Download</a>`
+              ? `<a href="${escapeHtml(c.recording_url)}" target="_blank" rel="noopener">Listen</a>`
               : `<span class="badge warn">${escapeHtml(c.recording_status || "OS Restricted")}</span>`;
             const namePart = c.contact_name && c.contact_name !== "Unknown"
               ? `<strong>${escapeHtml(c.contact_name)}</strong><br/><span class="muted">${escapeHtml(c.number || "-")}</span>`
@@ -474,45 +593,73 @@
             const smartDur = formatDurationSmart(c.duration_sec ?? c.duration);
             return `<tr><td>${namePart} (${escapeHtml(c.type || "-")})</td><td>${escapeHtml(c.time || "-")} / <strong>${escapeHtml(smartDur)}</strong></td><td>${recHtml}</td></tr>`;
           }).join("")
-        : `<tr><td colspan="3" class="muted">No call_logs data yet (Pending / OS restriction)</td></tr>`;
+        : `<tr><td colspan="3" class="muted">No calls match filter</td></tr>`;
 
-      // 7. Contacts
       renderContacts(d);
     }
 
+    function openDetail(id) {
+      selectedId = id;
+      selectedDayKey = toDayKey(new Date()); // Always default to Today on open
+      document.getElementById("homeView").classList.add("hidden");
+      document.getElementById("detailView").classList.remove("hidden");
+      renderDetail();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function backToHome() {
+      selectedId = null;
+      document.getElementById("detailView").classList.add("hidden");
+      document.getElementById("homeView").classList.remove("hidden");
+      renderHome();
+    }
+
+    // Event bindings
+    document.getElementById("salesGrid").addEventListener("click", (e) => {
+      const card = e.target.closest(".sales-card");
+      if (!card) return;
+      openDetail(card.dataset.open);
+    });
+    document.getElementById("btnBack").addEventListener("click", backToHome);
+    document.getElementById("homeSearch").addEventListener("input", (e) => {
+      homeSearch = e.target.value || "";
+      renderHome();
+    });
+    document.querySelectorAll(".filter-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        homeFilter = btn.dataset.filter;
+        renderHome();
+      });
+    });
     document.getElementById("calendarStrip").addEventListener("click", (e) => {
       const btn = e.target.closest(".day-btn");
       if (!btn) return;
       selectedDayKey = btn.dataset.day;
-      renderAll();
+      renderDetail();
     });
-
     document.getElementById("datePicker").addEventListener("change", (e) => {
       if (!e.target.value) return;
       selectedDayKey = e.target.value;
-      renderAll();
+      renderDetail();
     });
-
     document.getElementById("btnToday").addEventListener("click", () => {
       selectedDayKey = toDayKey(new Date());
-      renderAll();
+      renderDetail();
     });
-
+    document.getElementById("callTypeFilter").addEventListener("change", (e) => {
+      callTypeFilter = e.target.value;
+      renderDetail();
+    });
     document.getElementById("contactSearch").addEventListener("input", (e) => {
       contactFilter = e.target.value || "";
-      renderContacts(devicesData[selectedId] || {});
-    });
-
-    document.getElementById("deviceList").addEventListener("click", (e) => {
-      const item = e.target.closest(".device-item");
-      if (!item) return;
-      selectedId = item.dataset.id;
-      renderAll();
+      if (selectedId) renderContacts(devicesData[selectedId] || {});
     });
 
     async function sendCmd(cmd) {
       if (!selectedId) return;
-      if (!confirm(`${selectedId} पर ${cmd.toUpperCase()} भेजें?`)) return;
+      if (!confirm(`Send ${cmd.toUpperCase()} status flag to ${selectedId}?`)) return;
       await update(ref(db, `devices/${selectedId}`), { remote_command: cmd, command_at: new Date().toISOString() });
     }
     document.getElementById("btnLock").addEventListener("click", () => sendCmd("lock"));
@@ -521,10 +668,11 @@
     onValue(ref(db, "devices"), (snap) => {
       document.getElementById("connPill").textContent = "Live • asia-southeast1";
       devicesData = snap.val() || {};
-      renderAll();
+      if (selectedId) renderDetail();
+      else renderHome();
     }, (err) => {
       document.getElementById("connPill").textContent = "DB Error";
-      document.getElementById("deviceList").textContent = err.message;
+      document.getElementById("salesGrid").textContent = err.message;
     });
   </script>
 </body>
