@@ -44,8 +44,9 @@
     import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
     const firebaseConfig = {
-     databaseURL: "https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app",
-    projectId: "kitchener-field-tracker"
+      databaseURL: "https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "kitchener-field-tracker"
+    };
 
     const app = initializeApp(firebaseConfig);
     const db = getDatabase(app);
