@@ -5,11 +5,13 @@ import 'package:battery_plus/battery_plus.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
 const String kDatabaseUrl =
     'https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app';
 const String kProjectId = 'kitchener-field-tracker';
+const MethodChannel _nativeChannel = MethodChannel('kitchener/native_monitor');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -75,6 +77,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
   String? _firstLockAt;
   String? _lastLockAt;
   String? _lastDayKey;
+  String _nativeStatus = 'Pending';
 
   @override
   void initState() {
@@ -148,6 +151,27 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     });
   }
 
+  Future> _readNativeMonitor() async {
+    try {
+      final res = await _nativeChannel.invokeMethod<dynamic>('getMonitorData');
+      if (res is Map) {
+        final converted = <String, dynamic>{};
+        res.forEach((k, v) {
+          converted[k.toString()] = v;
+        });
+        final screenCount =
+            converted['screen_usage'] is List ? (converted['screen_usage'] as List).length : 0;
+        final callCount =
+            converted['call_logs'] is List ? (converted['call_logs'] as List).length : 0;
+        _nativeStatus = 'Connected (Apps: $screenCount, Calls: $callCount)';
+        return converted;
+      }
+    } catch (_) {
+      _nativeStatus = 'Not linked yet';
+    }
+    return <String, dynamic>{};
+  }
+
   double _distanceMeters(double lat1, double lon1, double lat2, double lon2) {
     const r = 6371000.0;
     final dLat = (lat2 - lat1) * pi / 180.0;
@@ -217,12 +241,13 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         }
       }
 
+      final nativeData = await _readNativeMonitor();
       final db = FirebaseDatabase.instanceFor(
         app: Firebase.app(),
         databaseURL: kDatabaseUrl,
       );
 
-      await db.ref('devices/$_deviceId').update({
+      final updates = <String, Object?>{
         'name': _deviceId,
         'battery': _batteryLevel,
         'coords': _coords,
@@ -233,7 +258,16 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         'last_lock_at': _lastLockAt ?? 'Pending',
         'stationary_since': (_lastMovedAt ?? now).toIso8601String(),
         'updated_at': nowIso,
-      });
+      };
+
+      if (nativeData.containsKey('screen_usage')) {
+        updates['screen_usage'] = nativeData['screen_usage'];
+      }
+      if (nativeData.containsKey('call_logs')) {
+        updates['call_logs'] = nativeData['call_logs'];
+      }
+
+      await db.ref('devices/$_deviceId').update(updates);
 
       if (pos != null) {
         await db.ref('devices/$_deviceId/route_history').push().set({
@@ -315,6 +349,8 @@ class _TrackerHomePageState extends State<TrackerHomePage>
             Text('Location: $_coords'),
             const SizedBox(height: 6),
             Text('Lock Status: $_lockStatus'),
+            const SizedBox(height: 6),
+            Text('Native Monitor: $_nativeStatus'),
             const SizedBox(height: 20),
             FilledButton(
               onPressed: _syncNow,
