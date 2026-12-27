@@ -19,175 +19,213 @@ jobs:
           channel: "stable"
       - name: Build APK
         run: |
-          mkdir -p mobile_app
+          set -e
+          rm -rf mobile_app
           flutter create --org com.kitchener --project-name field_tracker mobile_app
           mkdir -p mobile_app/android/app
           cp google-services.json mobile_app/android/app/google-services.json
+
           cat << 'EOF' > mobile_app/pubspec.yaml
-          name: field_tracker
-          description: Kitchener Field Sales Tracker
-          publish_to: 'none'
-          version: 1.0.0+1
-          environment:
-            sdk: '>=3.3.0 <4.0.0'
-          dependencies:
-            flutter:
-              sdk: flutter
-            firebase_core: ^3.6.0
-            firebase_database: ^11.1.4
-            geolocator: ^13.0.1
-            battery_plus: ^6.0.3
-          EOF
+name: field_tracker
+description: Kitchener Field Sales Tracker
+publish_to: 'none'
+version: 1.0.0+1
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  firebase_core: ^3.6.0
+  firebase_database: ^11.1.4
+  geolocator: ^12.0.0
+  battery_plus: ^6.0.3
+EOF
+
           cat << 'EOF' > mobile_app/lib/main.dart
-          import 'dart:async';
-          import 'package:flutter/material.dart';
-          import 'package:firebase_core/firebase_core.dart';
-          import 'package:firebase_database/firebase_database.dart';
-          import 'package:geolocator/geolocator.dart';
-          import 'package:battery_plus/battery_plus.dart';
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:battery_plus/battery_plus.dart';
 
-          const String dbUrl =
-              'https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app';
+const String dbUrl =
+    'https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app';
 
-          Future<void> main() async {
-            WidgetsFlutterBinding.ensureInitialized();
-            await Firebase.initializeApp();
-            runApp(const TrackerApp());
-          }
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  runApp(const TrackerApp());
+}
 
-          class TrackerApp extends StatefulWidget {
-            const TrackerApp({super.key});
-            @override
-            State<TrackerApp> createState() => _TrackerAppState();
-          }
+class TrackerApp extends StatefulWidget {
+  const TrackerApp({super.key});
+  @override
+  State<TrackerApp> createState() => _TrackerAppState();
+}
 
-          class _TrackerAppState extends State<TrackerApp> {
-            final TextEditingController _nameCtrl = TextEditingController(text: 'Salesman-1');
-            final Battery _battery = Battery();
-            Timer? _timer;
-            Position? _lastPos;
-            DateTime? _stationarySince;
-            String _status = 'Ready';
-            bool _locked = false;
+class _TrackerAppState extends State<TrackerApp> {
+  final TextEditingController _nameCtrl = TextEditingController(text: 'Salesman-1');
+  final Battery _battery = Battery();
+  Timer? _timer;
+  Position? _lastPos;
+  DateTime? _stationarySince;
+  String _status = 'Ready';
+  bool _locked = false;
 
-            @override
-            void initState() {
-              super.initState();
-              _startTracking();
-            }
+  @override
+  void initState() {
+    super.initState();
+    _startTracking();
+  }
 
-            Future<void> _startTracking() async {
-              LocationPermission perm = await Geolocator.checkPermission();
-              if (perm == LocationPermission.denied) {
-                perm = await Geolocator.requestPermission();
-              }
-              _listenCommands();
-              _timer = Timer.periodic(const Duration(seconds: 30), (_) => _syncNow());
-              await _syncNow();
-            }
+  Future<void> _startTracking() async {
+    LocationPermission perm = await Geolocator.checkPermission();
+    if (perm == LocationPermission.denied) {
+      perm = await Geolocator.requestPermission();
+    }
+    _listenCommands();
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _syncNow());
+    await _syncNow();
+  }
 
-            void _listenCommands() {
-              final id = _deviceId();
-              FirebaseDatabase.instanceFor(app: Firebase.app(), databaseURL: dbUrl)
-                  .ref('commands/$id')
-                  .onValue
-                  .listen((event) {
-                final val = event.snapshot.value;
-                if (val is Map && val['action'] != null) {
-                  final action = val['action'].toString();
-                  setState(() => _locked = action == 'lock');
-                }
-              });
-            }
+  void _listenCommands() {
+    final id = _deviceId();
+    FirebaseDatabase.instanceFor(app: Firebase.app(), databaseURL: dbUrl)
+        .ref('commands/$id')
+        .onValue
+        .listen((event) {
+      final val = event.snapshot.value;
+      if (val is Map && val['action'] != null) {
+        final action = val['action'].toString();
+        if (mounted) setState(() => _locked = action == 'lock');
+      }
+    });
+  }
 
-            String _deviceId() {
-              final clean = _nameCtrl.text.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9_-]'), '_');
-              return clean.isEmpty ? 'salesman_1' : clean;
-            }
+  String _deviceId() {
+    final clean = _nameCtrl.text.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9_-]'), '_');
+    return clean.isEmpty ? 'salesman_1' : clean;
+  }
 
-            Future<void> _syncNow() async {
-              try {
-                final pos = await Geolocator.getCurrentPosition(
-                  locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
-                );
-                final bat = await _battery.batteryLevel;
-                final now = DateTime.now();
+  Future<void> _syncNow() async {
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.high,
+      );
+      final bat = await _battery.batteryLevel;
+      final now = DateTime.now();
 
-                bool stoppedOver5Min = false;
-                if (_lastPos != null) {
-                  final dist = Geolocator.distanceBetween(
-                    _lastPos!.latitude,
-                    _lastPos!.longitude,
-                    pos.latitude,
-                    pos.longitude,
-                  );
-                  if (dist < 15) {
-                    _stationarySince ??= now;
-                    stoppedOver5Min = now.difference(_stationarySince!).inMinutes >= 5;
-                  } else {
-                    _stationarySince = null;
-                    _lastPos = pos;
-                  }
-                } else {
-                  _lastPos = pos;
-                }
+      bool stoppedOver5Min = false;
+      if (_lastPos != null) {
+        final dist = Geolocator.distanceBetween(
+          _lastPos!.latitude,
+          _lastPos!.longitude,
+          pos.latitude,
+          pos.longitude,
+        );
+        if (dist < 15) {
+          _stationarySince ??= now;
+          stoppedOver5Min = now.difference(_stationarySince!).inMinutes >= 5;
+        } else {
+          _stationarySince = null;
+          _lastPos = pos;
+        }
+      } else {
+        _lastPos = pos;
+      }
 
-                final id = _deviceId();
-                await FirebaseDatabase.instanceFor(app: Firebase.app(), databaseURL: dbUrl)
-                    .ref('devices/$id')
-                    .set({
-                  'name': _nameCtrl.text.trim(),
-                  'lat': pos.latitude,
-                  'lng': pos.longitude,
-                  'battery': bat,
-                  'locked': _locked,
-                  'stoppedOver5Min': stoppedOver5Min,
-                  'updatedAt': ServerValue.timestamp,
-                });
+      final id = _deviceId();
+      await FirebaseDatabase.instanceFor(app: Firebase.app(), databaseURL: dbUrl)
+          .ref('devices/$id')
+          .set({
+        'name': _nameCtrl.text.trim(),
+        'lat': pos.latitude,
+        'lng': pos.longitude,
+        'battery': bat,
+        'locked': _locked,
+        'stoppedOver5Min': stoppedOver5Min,
+        'updatedAt': ServerValue.timestamp,
+      });
 
-                if (mounted) {
-                  setState(() => _status = 'Synced ${now.hour}:${now.minute.toString().padLeft(2, '0')} | Bat: $bat%');
-                }
-              } catch (e) {
-                if (mounted) setState(() => _status = 'Error: $e');
-              }
-            }
+      if (mounted) {
+        setState(() => _status = 'Synced ${now.hour}:${now.minute.toString().padLeft(2, '0')} | Bat: $bat%');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Error: $e');
+    }
+  }
 
-            @override
-            void dispose() {
-              _timer?.cancel();
-              _nameCtrl.dispose();
-              super.dispose();
-            }
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _nameCtrl.dispose();
+    super.dispose();
+  }
 
-            @override
-            Widget build(BuildContext context) {
-              return MaterialApp(
-                home: Scaffold(
-                  appBar: AppBar(title: const Text('Kitchener Field Tracker')),
-                  body: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        TextField(
-                          controller: _nameCtrl,
-                          decoration: const InputDecoration(labelText: 'Salesman Name / ID'),
-                        ),
-                        const SizedBox(height: 16),
-                        Text('Status: $_status'),
-                        const SizedBox(height: 8),
-                        Text('Dashboard Lock Flag: ${_locked ? "LOCKED" : "UNLOCKED"}'),
-                        const SizedBox(height: 20),
-                        ElevatedButton(onPressed: _syncNow, child: const Text('Sync Now')),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }
-          }
-          EOF
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      home: Scaffold(
+        appBar: AppBar(title: const Text('Kitchener Field Tracker')),
+        body: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _nameCtrl,
+                decoration: const InputDecoration(labelText: 'Salesman Name / ID'),
+              ),
+              const SizedBox(height: 16),
+              Text('Status: $_status'),
+              const SizedBox(height: 8),
+              Text('Dashboard Lock Flag: ${_locked ? "LOCKED" : "UNLOCKED"}'),
+              const SizedBox(height: 20),
+              ElevatedButton(onPressed: _syncNow, child: const Text('Sync Now')),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+EOF
+
+          python3 - << 'PY'
+from pathlib import Path
+import re
+
+manifest = Path("mobile_app/android/app/src/main/AndroidManifest.xml")
+txt = manifest.read_text()
+for p in [
+    '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+    '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+]:
+    if p not in txt:
+        txt = txt.replace("<application", "\n    " + p + "\n\n    <application", 1)
+manifest.write_text(txt)
+
+settings = Path("mobile_app/android/settings.gradle")
+if settings.exists():
+    st = settings.read_text()
+    if "com.google.gms.google-services" not in st and "plugins {" in st:
+        st = st.replace("plugins {", 'plugins {\n    id "com.google.gms.google-services" version "4.4.2" apply false', 1)
+        settings.write_text(st)
+
+app_gradle = Path("mobile_app/android/app/build.gradle")
+if app_gradle.exists():
+    gt = app_gradle.read_text()
+    if "com.google.gms.google-services" not in gt:
+        if "plugins {" in gt:
+            gt = gt.replace("plugins {", 'plugins {\n    id "com.google.gms.google-services"', 1)
+        else:
+            gt += '\napply plugin: "com.google.gms.google-services"\n'
+    gt = re.sub(r'compileSdk\s*=?\s*flutter\.compileSdkVersion', 'compileSdk = 34', gt)
+    gt = re.sub(r'targetSdk\s*=?\s*flutter\.targetSdkVersion', 'targetSdk = 34', gt)
+    app_gradle.write_text(gt)
+PY
+
           cd mobile_app
           flutter pub get
           flutter build apk --release
