@@ -159,10 +159,12 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         res.forEach((k, v) {
           converted[k.toString()] = v;
         });
-        final screenCount =
-            converted['screen_usage'] is List ? (converted['screen_usage'] as List).length : 0;
-        final callCount =
-            converted['call_logs'] is List ? (converted['call_logs'] as List).length : 0;
+        final screenCount = converted['screen_usage'] is List
+            ? (converted['screen_usage'] as List).length
+            : 0;
+        final callCount = converted['call_logs'] is List
+            ? (converted['call_logs'] as List).length
+            : 0;
         _nativeStatus = 'Connected (Apps: $screenCount, Calls: $callCount)';
         return converted;
       }
@@ -247,7 +249,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         databaseURL: kDatabaseUrl,
       );
 
-      final updates = <String, Object?>{
+      final Map<String, dynamic> updates = {
         'name': _deviceId,
         'battery': _batteryLevel,
         'coords': _coords,
@@ -260,10 +262,10 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         'updated_at': nowIso,
       };
 
-      if (nativeData.containsKey('screen_usage')) {
+      if (nativeData['screen_usage'] != null) {
         updates['screen_usage'] = nativeData['screen_usage'];
       }
-      if (nativeData.containsKey('call_logs')) {
+      if (nativeData['call_logs'] != null) {
         updates['call_logs'] = nativeData['call_logs'];
       }
 
