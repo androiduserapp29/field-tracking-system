@@ -69,9 +69,8 @@ class _TrackerHomePageState extends State<TrackerHomePage>
   int _syncIntervalSec = 60;
   String? _lastHandledSyncReq;
 
-  final List> _pendingRoutePoints =
-      >[];
-  Map<String, dynamic>? _pendingDeviceUpdates;
+  final List<dynamic> _pendingRoutePoints = [];
+  Map<dynamic, dynamic>? _pendingDeviceUpdates;
 
   String _status = 'Ready';
   String _deviceId = 'sales_phone_1';
@@ -190,7 +189,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         _lastHandledSyncReq = reqAt;
         await _syncNow(force: true);
         try {
-          await devRef.update(<String, Object?>{
+          await devRef.update({
             'remote_command': 'idle',
             'last_sync_ack_at': DateTime.now().toIso8601String(),
           });
@@ -203,7 +202,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         _lockStatus = 'Locked (Remote)';
         _firstLockAt ??= nowIso;
         _lastLockAt = nowIso;
-        await devRef.update(<String, Object?>{
+        await devRef.update({
           'lock_status': _lockStatus,
           'first_lock_at': _firstLockAt ?? 'Pending',
           'last_lock_at': _lastLockAt ?? 'Pending',
@@ -213,7 +212,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         if (mounted) setState(() {});
       } else if (cmd == 'unlock') {
         _lockStatus = 'Unlocked';
-        await devRef.update(<String, Object?>{
+        await devRef.update({
           'lock_status': _lockStatus,
           'remote_command': 'idle',
           'remote_command_ack': 'unlock_recorded',
@@ -268,10 +267,12 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     }
     if (_pendingRoutePoints.isNotEmpty) {
       final historyRef = devRef.child('route_history');
-      final batch = List>.from(_pendingRoutePoints);
+      final batch = List<dynamic>.from(_pendingRoutePoints);
       _pendingRoutePoints.clear();
       for (final pt in batch) {
-        await historyRef.push().set(pt);
+        if (pt is Map) {
+          await historyRef.push().set(Map<String, Object?>.from(pt));
+        }
       }
     }
   }
@@ -282,8 +283,8 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     _isSyncing = true;
     setState(() => _status = 'Auto-Syncing...');
 
-    Map<String, dynamic>? updates;
-    Map<String, dynamic>? routePoint;
+    Map<String, Object?>? updates;
+    Map<String, Object?>? routePoint;
 
     try {
       _batteryLevel = await _battery.batteryLevel;
@@ -346,7 +347,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       );
       final devRef = db.ref('devices/$_deviceId');
 
-      updates = <String, dynamic>{
+      updates = <String, Object?>{
         'name': _deviceId,
         'battery': _batteryLevel,
         'coords': _coords,
@@ -373,7 +374,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       }
 
       if (pos != null) {
-        routePoint = <String, dynamic>{
+        routePoint = <String, Object?>{
           'lat': pos.latitude,
           'lng': pos.longitude,
           'time': nowIso,
@@ -383,7 +384,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       }
 
       await _flushOfflineQueue(devRef);
-      await devRef.update(Map<String, Object?>.from(updates));
+      await devRef.update(updates);
       if (routePoint != null) {
         await devRef.child('route_history').push().set(routePoint);
       }
