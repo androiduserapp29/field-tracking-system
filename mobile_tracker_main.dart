@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 
 const String kDatabaseUrl =
-    'https://field-tracking-system-default-rtdb.asia-southeast1.firebasedatabase.app';
+    'https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
