@@ -3,103 +3,238 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kitchener Field Tracker Dashboard</title>
+  <title>Kitchener Field Tracker — Full 6-Point Dashboard</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
-    body { font-family: Arial, sans-serif; margin: 20px; background: #f4f6f9; color: #111; }
-    .card { background: #fff; padding: 16px; border-radius: 8px; margin-bottom: 16px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
-    table { width: 100%; border-collapse: collapse; background: #fff; }
-    th, td { padding: 10px; border-bottom: 1px solid #e5e7eb; text-align: left; font-size: 14px; }
-    th { background: #111827; color: #fff; }
-    .stop-alert { color: #b91c1c; font-weight: bold; }
-    button { padding: 6px 10px; margin-right: 6px; cursor: pointer; }
+    :root {
+      --bg: #0f172a;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --muted: #64748b;
+      --ok: #16a34a;
+      --warn: #d97706;
+      --danger: #dc2626;
+      --primary: #1d4ed8;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #f1f5f9; color: #0f172a; }
+    header { background: var(--bg); color: #fff; padding: 16px 22px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    header h1 { margin: 0; font-size: 19px; }
+    .pill { background: rgba(255,255,255,.14); padding: 6px 12px; border-radius: 999px; font-size: 12px; }
+    main { max-width: 1360px; margin: 18px auto; padding: 0 14px 36px; display: grid; gap: 14px; }
+    .grid-2 { display: grid; grid-template-columns: 360px 1fr; gap: 14px; }
+    @media (max-width: 980px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    .card h2 { margin: 0 0 10px; font-size: 15px; }
+    #map { width: 100%; height: 430px; border-radius: 10px; border: 1px solid var(--border); }
+    .device-item { border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-bottom: 8px; cursor: pointer; background: #fff; }
+    .device-item.active { border-color: var(--primary); background: #eff6ff; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .ok { background: #dcfce7; color: #166534; }
+    .warn { background: #fef3c7; color: #92400e; }
+    .danger { background: #fee2e2; color: #991b1b; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+    .kpi { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: #f8fafc; }
+    .kpi .l { font-size: 11px; color: var(--muted); }
+    .kpi .v { font-size: 18px; font-weight: 700; margin-top: 3px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 9px 10px; border-top: 1px solid var(--border); text-align: left; }
+    th { background: #0f172a; color: #fff; font-size: 12px; }
+    button { padding: 6px 10px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; font-weight: 600; font-size: 12px; cursor: pointer; margin-right: 4px; }
+    button.lock { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
+    button.unlock { background: #dcfce7; border-color: #86efac; color: #166534; }
+    .sub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <h2>Kitchener Field Tracker — Live Dashboard</h2>
-    <p id="status">Firebase Realtime Database से जुड़ रहा है...</p>
-  </div>
+  <header>
+    <div>
+      <h1>Kitchener Field Tracker — Live 6-Point Command Center</h1>
+      <div class="muted" style="color:#cbd5e1;">Firebase Realtime DB (asia-southeast1) • GitHub + Vercel</div>
+    </div>
+    <div id="connPill" class="pill">Connecting...</div>
+  </header>
 
-  <div class="card">
-    <table>
-      <thead>
-        <tr>
-          <th>Salesman</th>
-          <th>GPS (Lat, Lng)</th>
-          <th>Battery</th>
-          <th>Lock Status</th>
-          <th>5-Min Stop</th>
-          <th>Last Update</th>
-          <th>Remote Control</th>
-        </tr>
-      </thead>
-      <tbody id="rows">
-        <tr><td colspan="7">अभी कोई डिवाइस डेटा नहीं आया है</td></tr>
-      </tbody>
-    </table>
-  </div>
+  <main>
+    <section class="grid-2">
+      <div class="card">
+        <h2>Devices (15–20 Salesmen)</h2>
+        <div id="deviceList" class="muted">Loading devices...</div>
+      </div>
 
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <h2 style="margin:0;">Live Route Map &amp; 5-Min Red Stop Marks — <span id="selectedTitle">-</span></h2>
+          <div>
+            <button class="lock" id="btnLock">Lock</button>
+            <button class="unlock" id="btnUnlock">Unlock</button>
+          </div>
+        </div>
+        <div id="map"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Selected Device Summary (1–5)</h2>
+      <div class="kpi-grid" id="kpiGrid">
+        <div class="kpi"><div class="l">1. Live Battery %</div><div class="v" id="kBat">-</div></div>
+        <div class="kpi"><div class="l">2. Live GPS &amp; Sync Age</div><div class="v" id="kGps">-</div></div>
+        <div class="kpi"><div class="l">3. Lock / Unlock Status</div><div class="v" id="kLock">-</div></div>
+        <div class="kpi"><div class="l">5. Morning First Lock</div><div class="v" id="kFirstLock">-</div></div>
+        <div class="kpi"><div class="l">5. Night Last Lock</div><div class="v" id="kLastLock">-</div></div>
+      </div>
+    </section>
+
+    <section class="sub-grid">
+      <div class="card">
+        <h2>4. Pure Din Ki Screen Summary (App Usage)</h2>
+        <table>
+          <thead><tr><th>App</th><th>Time</th></tr></thead>
+          <tbody id="screenRows"><tr><td colspan="2" class="muted">No screen_usage data yet</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>6. Call Logs &amp; Call Recording</h2>
+        <table>
+          <thead><tr><th>Number / Type</th><th>Time / Dur</th><th>Recording</th></tr></thead>
+          <tbody id="callRows"><tr><td colspan="3" class="muted">No call_logs data yet</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+    import { getDatabase, ref, onValue, update } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-    const firebaseConfig = {
-      databaseURL: "https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app",
-      projectId: "kitchener-field-tracker"
-    };
+    const DB_URL = "https://kitchener-field-tracker-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const app = initializeApp({ databaseURL: DB_URL });
+    const db = getDatabase(app, DB_URL);
 
-    const app = initializeApp(firebaseConfig);
-    const db = getDatabase(app);
-    const statusEl = document.getElementById("status");
-    const tbody = document.getElementById("rows");
+    const map = L.map("map").setView([12.966261, 77.592325], 13);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap" }).addTo(map);
+    const layerGroup = L.layerGroup().addTo(map);
 
-    window.sendCommand = async (deviceId, action) => {
-      await set(ref(db, `commands/${deviceId}`), { action, updatedAt: Date.now() });
-      alert(`${deviceId} के लिए "${action}" कमांड भेज दी गई है।`);
-    };
+    let devicesData = {};
+    let selectedId = "sales_phone_1";
 
-    onValue(ref(db, "devices"), (snap) => {
-      const data = snap.val();
-      statusEl.textContent = "Connected to Realtime Database (asia-southeast1)";
-      if (!data) {
-        tbody.innerHTML = '<tr><td colspan="7">अभी कोई डिवाइस डेटा नहीं आया है</td></tr>';
-        return;
+    function parseCoords(d) {
+      if (typeof d.lat === "number" && typeof d.lng === "number") return [d.lat, d.lng];
+      if (typeof d.coords === "string" && d.coords.includes(",")) {
+        const [a, b] = d.coords.split(",").map(Number);
+        if (!Number.isNaN(a) && !Number.isNaN(b)) return [a, b];
+      }
+      return null;
+    }
+
+    function formatMins(secOrMin) {
+      if (typeof secOrMin !== "number") return String(secOrMin || "-");
+      const m = Math.round(secOrMin);
+      return `${Math.floor(m / 60)}h ${m % 60}m`;
+    }
+
+    function renderAll() {
+      const ids = Object.keys(devicesData);
+      if (!selectedId && ids.length) selectedId = ids[0];
+      if (!devicesData[selectedId] && ids.length) selectedId = ids[0];
+
+      const listEl = document.getElementById("deviceList");
+      listEl.innerHTML = ids.length ? ids.map((id) => {
+        const d = devicesData[id] || {};
+        const ageMin = d.updated_at ? Math.round((Date.now() - Date.parse(d.updated_at)) / 60000) : null;
+        const staleBadge = ageMin !== null && ageMin > 3
+          ? `<span class="badge warn">Stale ${ageMin}m</span>`
+          : `<span class="badge ok">Live</span>`;
+        return `
+          <div class="device-item ${id === selectedId ? "active" : ""}" data-id="${id}">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong>${d.name || id}</strong>
+              ${staleBadge}
+            </div>
+            <div class="muted">Battery: ${d.battery ?? "-"}% • Lock: ${d.lock_status || "-"}</div>
+          </div>
+        `;
+      }).join("") : "No devices in Firebase";
+
+      const d = devicesData[selectedId] || {};
+      document.getElementById("selectedTitle").textContent = d.name || selectedId || "-";
+
+      const ageMin = d.updated_at ? Math.round((Date.now() - Date.parse(d.updated_at)) / 60000) : null;
+      document.getElementById("kBat").textContent = d.battery !== undefined ? `${d.battery}%` : "-";
+      document.getElementById("kGps").textContent = `${d.coords || `${d.lat ?? "-"}, ${d.lng ?? "-"}`} (${ageMin !== null ? ageMin + "m ago" : "no sync"})`;
+      document.getElementById("kLock").textContent = d.lock_status || "Unknown";
+      document.getElementById("kFirstLock").textContent = d.first_lock_at || "Pending";
+      document.getElementById("kLastLock").textContent = d.last_lock_at || "Pending";
+
+      // Map + Route + 5-min Red Stop Markers
+      layerGroup.clearLayers();
+      const routePts = [];
+      const history = Array.isArray(d.route_history) ? d.route_history : Object.values(d.route_history || {});
+      history.forEach((pt) => {
+        if (typeof pt.lat === "number" && typeof pt.lng === "number") {
+          routePts.push([pt.lat, pt.lng]);
+          if (pt.stopped_5m || (pt.stop_seconds && pt.stop_seconds >= 300)) {
+            L.circleMarker([pt.lat, pt.lng], { radius: 10, color: "#dc2626", fillColor: "#dc2626", fillOpacity: 0.65 })
+              .bindPopup(`5m+ Stop: ${pt.time || ""}`)
+              .addTo(layerGroup);
+          }
+        }
+      });
+
+      const cur = parseCoords(d);
+      if (cur) {
+        routePts.push(cur);
+        L.marker(cur).bindPopup(`<b>${d.name || selectedId}</b><br/>Battery: ${d.battery ?? "-"}%`).addTo(layerGroup);
+        map.setView(cur, 14);
+      }
+      if (routePts.length > 1) {
+        L.polyline(routePts, { color: "#1d4ed8", weight: 4 }).addTo(layerGroup);
       }
 
-      tbody.innerHTML = Object.entries(data).map(([id, d]) => {
-        let lat = d.lat;
-        let lng = d.lng;
-        if ((lat === undefined || lng === undefined) && typeof d.coords === "string" && d.coords.includes(",")) {
-          const parts = d.coords.split(",").map(s => s.trim());
-          lat = parts[0];
-          lng = parts[1];
-        }
+      // 4. Screen summary
+      const usage = d.screen_usage || {};
+      const uEntries = Object.entries(usage);
+      document.getElementById("screenRows").innerHTML = uEntries.length
+        ? uEntries.map(([appName, mins]) => `<tr><td>${appName}</td><td>${formatMins(mins)}</td></tr>`).join("")
+        : `<tr><td colspan="2" class="muted">No screen_usage data yet (Pending / OS permission)</td></tr>`;
 
-        const stopped = d.stoppedOver5Min
-          ? '<span class="stop-alert">STOPPED &gt; 5m</span>'
-          : "Moving / OK";
-        const bat = d.battery !== undefined && d.battery !== null ? `${d.battery}%` : "-";
-        const lock = d.locked ? "Locked" : "Unlocked";
-        const rawTime = d.lastUpdate || d.updated_at;
-        const time = rawTime ? new Date(rawTime).toLocaleString() : "-";
+      // 6. Call logs & recording
+      const calls = Array.isArray(d.call_logs) ? d.call_logs : Object.values(d.call_logs || {});
+      document.getElementById("callRows").innerHTML = calls.length
+        ? calls.map((c) => {
+            const recHtml = c.recording_url
+              ? `<a href="${c.recording_url}" target="_blank" rel="noopener">Listen / Download</a>`
+              : `<span class="badge warn">${c.recording_status || "Not Available"}</span>`;
+            return `<tr><td>${c.number || "-"} (${c.type || "-"})</td><td>${c.time || "-"} / ${c.duration || "-"}</td><td>${recHtml}</td></tr>`;
+          }).join("")
+        : `<tr><td colspan="3" class="muted">No call_logs data yet (Pending / OS restriction)</td></tr>`;
+    }
 
-        return `
-          <tr>
-            <td>${d.name || id}</td>
-            <td>${lat ?? "-"}, ${lng ?? "-"}</td>
-            <td>${bat}</td>
-            <td>${lock}</td>
-            <td>${stopped}</td>
-            <td>${time}</td>
-            <td>
-              <button onclick="sendCommand('${id}', 'lock')">Lock</button>
-              <button onclick="sendCommand('${id}', 'unlock')">Unlock</button>
-            </td>
-          </tr>
-        `;
-      }).join("");
+    document.getElementById("deviceList").addEventListener("click", (e) => {
+      const item = e.target.closest(".device-item");
+      if (!item) return;
+      selectedId = item.dataset.id;
+      renderAll();
+    });
+
+    async function sendCmd(cmd) {
+      if (!selectedId) return;
+      if (!confirm(`${selectedId} पर ${cmd.toUpperCase()} भेजें?`)) return;
+      await update(ref(db, `devices/${selectedId}`), { remote_command: cmd, command_at: new Date().toISOString() });
+    }
+    document.getElementById("btnLock").addEventListener("click", () => sendCmd("lock"));
+    document.getElementById("btnUnlock").addEventListener("click", () => sendCmd("unlock"));
+
+    onValue(ref(db, "devices"), (snap) => {
+      document.getElementById("connPill").textContent = "Live • asia-southeast1";
+      devicesData = snap.val() || {};
+      renderAll();
     }, (err) => {
-      statusEl.textContent = `Database error: ${err.message}`;
+      document.getElementById("connPill").textContent = "DB Error";
+      document.getElementById("deviceList").textContent = err.message;
     });
   </script>
 </body>
