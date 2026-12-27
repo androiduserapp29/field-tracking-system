@@ -1,135 +1,82 @@
-- name: Inject Native Monitor (UsageStats + CallLog)
-        shell: bash
+name: Build Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.24.0"
+          channel: "stable"
+      - name: Prepare app and copy Firebase config
         run: |
-          python3 - <<'EOF'
+          set -e
+          rm -rf mobile_app
+          flutter create --org com.kitchener --project-name field_tracker mobile_app
+          mkdir -p mobile_app/android/app mobile_app/lib
+          cp google-services.json mobile_app/android/app/google-services.json
+          if [ -f mobile_tracker_pubspec.yaml ]; then
+            cp mobile_tracker_pubspec.yaml mobile_app/pubspec.yaml
+            rm -f mobile_app/pubspec.lock
+          fi
+          if [ -f mobile_tracker_main.dart ]; then
+            cp mobile_tracker_main.dart mobile_app/lib/main.dart
+          fi
+          python3 - << 'PY'
           from pathlib import Path
+          import re
 
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          if manifest.exists():
-              txt = manifest.read_text(encoding="utf-8")
-              perms = [
-                  'android.permission.READ_CALL_LOG',
-                  'android.permission.READ_PHONE_STATE',
-                  'android.permission.PACKAGE_USAGE_STATS',
-              ]
-              for p in perms:
-                  tag = f'<uses-permission android:name="{p}"'
-                  if tag not in txt:
-                      txt = txt.replace("<manifest ", f'<manifest xmlns:tools="http://schemas.android.com/tools" ', 1) if 'xmlns:tools=' not in txt else txt
-                      add = f'    <uses-permission android:name="{p}"' + (' tools:ignore="ProtectedPermissions"' if 'PACKAGE_USAGE_STATS' in p else '') + ' />\n'
-                      txt = txt.replace("<application", add + "<application", 1)
-              manifest.write_text(txt, encoding="utf-8")
+          manifest = Path("mobile_app/android/app/src/main/AndroidManifest.xml")
+          txt = manifest.read_text()
+          for p in [
+              '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+              '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+          ]:
+              if p not in txt:
+                  txt = txt.replace("<application", "\n    " + p + "\n\n    <application", 1)
+          manifest.write_text(txt)
 
-          kt_candidates = list(Path("android/app/src/main/kotlin").rglob("MainActivity.kt"))
-          if kt_candidates:
-              kt = kt_candidates[0]
-              pkg_line = next((l for l in kt.read_text(encoding="utf-8").splitlines() if l.startswith("package ")), "package com.example.app")
-              kt.write_text(f"""{pkg_line}
+          settings = Path("mobile_app/android/settings.gradle")
+          if settings.exists():
+              st = settings.read_text()
+              st = re.sub(r'id\s+"org\.jetbrains\.kotlin\.android"\s+version\s+"[^"]+"', 'id "org.jetbrains.kotlin.android" version "1.9.24"', st)
+              if "com.google.gms.google-services" not in st and "plugins {" in st:
+                  st = st.replace("plugins {", 'plugins {\n    id "com.google.gms.google-services" version "4.4.2" apply false', 1)
+              settings.write_text(st)
 
-import android.app.usage.UsageStatsManager
-import android.content.Context
-import android.provider.CallLog
-import io.flutter.embedding.android.FlutterActivity
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
+          root_gradle = Path("mobile_app/android/build.gradle")
+          if root_gradle.exists():
+              rt = root_gradle.read_text()
+              rt = re.sub(r"ext\.kotlin_version\s*=\s*'[^']+'", "ext.kotlin_version = '1.9.24'", rt)
+              root_gradle.write_text(rt)
 
-class MainActivity : FlutterActivity() {{
-    private val CHANNEL = "kitchener/native_monitor"
-
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
-        super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler {{ call, result ->
-            if (call.method == "getMonitorData") {{
-                try {{
-                    val data = mapOf(
-                        "screen_usage" to getScreenUsage(),
-                        "call_logs" to getCallLogs()
-                    )
-                    result.success(data)
-                }} catch (e: Exception) {{
-                    result.success(mapOf(
-                        "screen_usage" to emptyList>(),
-                        "call_logs" to emptyList>(),
-                        "native_error" to (e.message ?: "error")
-                    ))
-                }}
-            }} else {{
-                result.notImplemented()
-            }}
-        }}
-    }}
-
-    private fun getScreenUsage(): List> {{
-        val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptyList()
-        val cal = Calendar.getInstance().apply {{
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }}
-        val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, cal.timeInMillis, System.currentTimeMillis())
-        if (stats.isNullOrEmpty()) return emptyList()
-        val merged = mutableMapOf<String, Long>()
-        for (s in stats) {{
-            if (s.totalTimeInForeground > 0L) {{
-                merged[s.packageName] = (merged[s.packageName] ?: 0L) + s.totalTimeInForeground
-            }}
-        }}
-        return merged.entries
-            .sortedByDescending {{ it.value }}
-            .take(15)
-            .map {{ (pkg, ms) ->
-                val mins = ms / 60000L
-                mapOf("app" to pkg, "minutes" to mins, "duration" to "${{mins}}m")
-            }}
-    }}
-
-    private fun getCallLogs(): List> {{
-        val out = mutableListOf>()
-        val fmt = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault())
-        try {{
-            val cursor = contentResolver.query(
-                CallLog.Calls.CONTENT_URI,
-                arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION),
-                null,
-                null,
-                "${{CallLog.Calls.DATE}} DESC"
-            )
-            cursor?.use {{
-                val numIdx = it.getColumnIndex(CallLog.Calls.NUMBER)
-                val typeIdx = it.getColumnIndex(CallLog.Calls.TYPE)
-                val dateIdx = it.getColumnIndex(CallLog.Calls.DATE)
-                val durIdx = it.getColumnIndex(CallLog.Calls.DURATION)
-                var count = 0
-                while (it.moveToNext() && count < 20) {{
-                    val num = if (numIdx >= 0) it.getString(numIdx) ?: "Unknown" else "Unknown"
-                    val typeCode = if (typeIdx >= 0) it.getInt(typeIdx) else 0
-                    val type = when (typeCode) {{
-                        CallLog.Calls.INCOMING_TYPE -> "Incoming"
-                        CallLog.Calls.OUTGOING_TYPE -> "Outgoing"
-                        CallLog.Calls.MISSED_TYPE -> "Missed"
-                        else -> "Other"
-                    }}
-                    val dateMs = if (dateIdx >= 0) it.getLong(dateIdx) else 0L
-                    val durSec = if (durIdx >= 0) it.getInt(durIdx) else 0
-                    out.add(mapOf(
-                        "number" to num,
-                        "type" to type,
-                        "time" to fmt.format(Date(dateMs)),
-                        "duration" to "${{durSec}}s",
-                        "recording" to "Android 10+ OS restricted"
-                    ))
-                    count++
-                }}
-            }}
-        }} catch (_: SecurityException) {{
-        }}
-        return out
-    }}
-}}
-""", encoding="utf-8")
-EOF
+          app_gradle = Path("mobile_app/android/app/build.gradle")
+          if app_gradle.exists():
+              gt = app_gradle.read_text()
+              if "com.google.gms.google-services" not in gt:
+                  if "plugins {" in gt:
+                      gt = gt.replace("plugins {", 'plugins {\n    id "com.google.gms.google-services"', 1)
+                  else:
+                      gt += '\napply plugin: "com.google.gms.google-services"\n'
+              gt = re.sub(r'compileSdk\s*=?\s*flutter\.compileSdkVersion', 'compileSdk = 34', gt)
+              gt = re.sub(r'targetSdk\s*=?\s*flutter\.targetSdkVersion', 'targetSdk = 34', gt)
+              app_gradle.write_text(gt)
+          PY
+      - name: Build APK
+        working-directory: mobile_app
+        run: |
+          flutter pub get
+          flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kitchener-tracker-apk
+          path: mobile_app/build/app/outputs/flutter-apk/app-release.apk
