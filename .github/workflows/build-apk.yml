@@ -30,6 +30,48 @@ jobs:
           if [ -f mobile_tracker_main.dart ]; then
             cp mobile_tracker_main.dart mobile_app/lib/main.dart
           fi
+          cat << 'EOF' >> mobile_app/android/build.gradle
+
+          subprojects {
+              afterEvaluate { project ->
+                  if (project.plugins.hasPlugin("com.android.library")) {
+                      project.android {
+                          compileSdkVersion 34
+                      }
+                  }
+              }
+          }
+          EOF
+          python3 - << 'PY'
+          from pathlib import Path
+
+          manifest = Path("mobile_app/android/app/src/main/AndroidManifest.xml")
+          txt = manifest.read_text()
+          for p in [
+              '<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+              '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+          ]:
+              if p not in txt:
+                  txt = txt.replace("<application", "\n    " + p + "\n\n    <application", 1)
+          manifest.write_text(txt)
+
+          settings = Path("mobile_app/android/settings.gradle")
+          if settings.exists():
+              st = settings.read_text()
+              if "com.google.gms.google-services" not in st and "plugins {" in st:
+                  st = st.replace("plugins {", 'plugins {\n    id "com.google.gms.google-services" version "4.4.2" apply false', 1)
+                  settings.write_text(st)
+
+          app_gradle = Path("mobile_app/android/app/build.gradle")
+          if app_gradle.exists():
+              gt = app_gradle.read_text()
+              if "com.google.gms.google-services" not in gt:
+                  if "plugins {" in gt:
+                      gt = gt.replace("plugins {", 'plugins {\n    id "com.google.gms.google-services"', 1)
+                  else:
+                      gt += '\napply plugin: "com.google.gms.google-services"\n'
+              app_gradle.write_text(gt)
+          PY
       - name: Build APK
         working-directory: mobile_app
         run: |
