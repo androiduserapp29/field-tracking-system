@@ -88,7 +88,9 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     }
     _listenRemoteCommands();
     _syncNow();
-    _syncTimer = Timer.periodic(const Duration(seconds: 60), (_) => _syncNow());
+    _syncTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      _syncNow();
+    });
   }
 
   @override
@@ -107,10 +109,10 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       _lockStatus = 'Locked / Background';
       _firstLockAt ??= nowIso;
       _lastLockAt = nowIso;
-      unawaited(_syncNow());
+      _syncNow();
     } else if (state == AppLifecycleState.resumed) {
       _lockStatus = 'Unlocked';
-      unawaited(_syncNow());
+      _syncNow();
     }
   }
 
@@ -124,36 +126,34 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     _cmdSub = db
         .ref('devices/$_deviceId/remote_command')
         .onValue
-        .listen((ev) async {
+        .listen((ev) {
       final cmd = ev.snapshot.value?.toString();
       if (cmd == 'lock') {
         final nowIso = DateTime.now().toIso8601String();
         _lockStatus = 'Locked (Remote)';
         _firstLockAt ??= nowIso;
         _lastLockAt = nowIso;
-        await db.ref('devices/$_deviceId').update(<String, Object?>{
+        db.ref('devices/$_deviceId').update({
           'lock_status': _lockStatus,
-          'first_lock_at': _firstLockAt,
-          'last_lock_at': _lastLockAt,
+          'first_lock_at': _firstLockAt ?? 'Pending',
+          'last_lock_at': _lastLockAt ?? 'Pending',
           'remote_command_ack': 'lock_recorded',
         });
-        if (!mounted) return;
-        setState(() {});
+        if (mounted) setState(() {});
       } else if (cmd == 'unlock') {
         _lockStatus = 'Unlocked';
-        await db.ref('devices/$_deviceId').update(<String, Object?>{
+        db.ref('devices/$_deviceId').update({
           'lock_status': _lockStatus,
           'remote_command_ack': 'unlock_recorded',
         });
-        if (!mounted) return;
-        setState(() {});
+        if (mounted) setState(() {});
       }
     });
   }
 
   Future> _tryReadNativeMonitor() async {
     try {
-      final res = await _nativeChannel.invokeMethod<dynamic>('getMonitorData');
+      final res = await _nativeChannel.invokeMethod('getMonitorData');
       if (res is Map) {
         _nativeNote = 'Native connected';
         return Map<String, dynamic>.from(res);
@@ -239,12 +239,12 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         databaseURL: kDatabaseUrl,
       );
 
-      final updates = <String, Object?>{
+      final Map<String, dynamic> updates = {
         'name': _deviceId,
         'battery': _batteryLevel,
         'coords': _coords,
-        'lat': pos?.latitude,
-        'lng': pos?.longitude,
+        'lat': pos?.latitude ?? 0.0,
+        'lng': pos?.longitude ?? 0.0,
         'lock_status': _lockStatus,
         'first_lock_at': _firstLockAt ?? 'Pending',
         'last_lock_at': _lastLockAt ?? 'Pending',
@@ -262,10 +262,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       await db.ref('devices/$_deviceId').update(updates);
 
       if (pos != null) {
-        await db
-            .ref('devices/$_deviceId/route_history')
-            .push()
-            .set(<String, Object?>{
+        await db.ref('devices/$_deviceId/route_history').push().set({
           'lat': pos.latitude,
           'lng': pos.longitude,
           'time': nowIso,
@@ -275,8 +272,10 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       }
 
       if (!mounted) return;
-      setState(() => _status =
-          'Auto-Synced (${now.hour}:${now.minute.toString().padLeft(2, '0')})');
+      setState(() {
+        _status =
+            'Auto-Synced (${now.hour}:${now.minute.toString().padLeft(2, '0')})';
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() => _status = 'Sync error: $e');
@@ -293,7 +292,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       _lastMovedAt = null;
     });
     _listenRemoteCommands();
-    unawaited(_syncNow());
+    _syncNow();
   }
 
   @override
