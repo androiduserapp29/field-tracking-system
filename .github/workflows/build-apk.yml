@@ -21,6 +21,8 @@ jobs:
         run: |
           mkdir -p mobile_app
           flutter create --org com.kitchener --project-name field_tracker mobile_app
+          mkdir -p mobile_app/android/app
+          cp google-services.json mobile_app/android/app/google-services.json
           cd mobile_app
           flutter pub get
           flutter build apk --release
