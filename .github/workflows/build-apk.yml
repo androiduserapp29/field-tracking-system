@@ -38,9 +38,10 @@ jobs:
           main_dart = Path("mobile_app/lib/main.dart")
           if main_dart.exists():
               dart_txt = main_dart.read_text(encoding="utf-8")
-              dart_txt = dart_txt.replace(
+              dart_txt = re.sub(
+                  r"Future>\s*_readNativeMonitor\(\)",
                   "Future> _readNativeMonitor()",
-                  "Future> _readNativeMonitor()",
+                  dart_txt,
               )
               main_dart.write_text(dart_txt, encoding="utf-8")
 
@@ -53,20 +54,19 @@ jobs:
               '<uses-permission android:name="android.permission.READ_PHONE_STATE" />',
               '<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />',
           ]:
-              if 'android:name="' in p:
-                  perm_name = p.split('android:name="')[1].split('"')[0]
-                  if perm_name not in txt:
-                      if "PACKAGE_USAGE_STATS" in perm_name and 'xmlns:tools=' not in txt:
-                          txt = txt.replace(
-                              "<manifest ",
-                              '<manifest xmlns:tools="http://schemas.android.com/tools" ',
-                              1,
-                          )
+              perm_name = p.split('android:name="')[1].split('"')[0]
+              if perm_name not in txt:
+                  if "PACKAGE_USAGE_STATS" in perm_name and 'xmlns:tools=' not in txt:
                       txt = txt.replace(
-                          "<application",
-                          "\n    " + p + "\n\n    <application",
+                          "<manifest ",
+                          '<manifest xmlns:tools="http://schemas.android.com/tools" ',
                           1,
                       )
+                  txt = txt.replace(
+                      "<application",
+                      "\n    " + p + "\n\n    <application",
+                      1,
+                  )
           manifest.write_text(txt, encoding="utf-8")
 
           kt_files = list(Path("mobile_app/android/app/src/main/kotlin").rglob("MainActivity.kt"))
@@ -76,7 +76,7 @@ jobs:
                   (l for l in kt.read_text(encoding="utf-8").splitlines() if l.startswith("package ")),
                   "package com.kitchener.field_tracker",
               )
-              kt.write_text(pkg + """
+              kt_body = """
 
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -186,7 +186,8 @@ class MainActivity : FlutterActivity() {
         return out
     }
 }
-""", encoding="utf-8")
+"""
+              kt.write_text(pkg + kt_body, encoding="utf-8")
 
           settings = Path("mobile_app/android/settings.gradle")
           if settings.exists():
