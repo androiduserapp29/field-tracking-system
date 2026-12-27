@@ -27,18 +27,6 @@ if manifest.exists():
         if perm not in txt:
             line = f'    {lt}uses-permission android:name="{perm}"{extra} /{gt}\n'
             txt = txt.replace(f"{lt}application", line + f"    {lt}application", 1)
-
-    service_block = (
-        f'        {lt}service android:name=".TrackerNotificationListener"\n'
-        f'            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"\n'
-        f'            android:exported="false"{gt}\n'
-        f'            {lt}intent-filter{gt}\n'
-        f'                {lt}action android:name="android.service.notification.NotificationListenerService" /{gt}\n'
-        f'            {lt}/intent-filter{gt}\n'
-        f'        {lt}/service{gt}\n'
-    )
-    if "TrackerNotificationListener" not in txt:
-        txt = txt.replace(f"    {lt}/application{gt}", service_block + f"    {lt}/application{gt}", 1)
     manifest.write_text(txt, encoding="utf-8")
 
 kt_files = list(Path("mobile_app/android/app/src/main/kotlin").rglob("MainActivity.kt"))
@@ -48,64 +36,17 @@ if kt_files:
         (l for l in kt.read_text(encoding="utf-8").splitlines() if l.startswith("package ")),
         "package com.kitchener.field_tracker",
     )
-    pkg_name = pkg.replace("package ", "").strip()
     map_type = f"Map{lt}String, Any{gt}"
     list_type = f"List{lt}{map_type}{gt}"
     empty_call = f"emptyList{lt}{map_type}{gt}()"
     mut_call = f"mutableListOf{lt}{map_type}{gt}()"
 
-    listener_file = kt.parent / "TrackerNotificationListener.kt"
-    listener_code = f"""package {pkg_name}
-
-import android.service.notification.NotificationListenerService
-import android.service.notification.StatusBarNotification
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-
-class TrackerNotificationListener : NotificationListenerService() {{
-    companion object {{
-        private val buffer = mutableListOf<{map_type}>()
-
-        @Synchronized
-        fun snapshotAndClear(): {list_type} {{
-            val copy = buffer.toList()
-            buffer.clear()
-            return copy
-        }}
-    }}
-
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {{
-        if (sbn == null) return
-        val extras = sbn.notification?.extras
-        val title = extras?.getCharSequence("android.title")?.toString() ?: ""
-        val text = extras?.getCharSequence("android.text")?.toString() ?: ""
-        val fmt = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault())
-        val item: {map_type} = mapOf(
-            "package" to (sbn.packageName ?: "unknown"),
-            "title" to title,
-            "text" to text,
-            "time" to fmt.format(Date(sbn.postTime))
-        )
-        synchronized(buffer) {{
-            buffer.add(0, item)
-            if (buffer.size > 100) {{
-                buffer.removeAt(buffer.lastIndex)
-            }}
-        }}
-    }}
-}}
-"""
-    listener_file.write_text(listener_code, encoding="utf-8")
-
     body = f"""
 
 import android.Manifest
-import android.content.Intent
 import android.net.Uri
 import android.provider.CallLog
 import android.provider.ContactsContract
-import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -133,32 +74,19 @@ class MainActivity : FlutterActivity() {{
                     )
                     result.success(true)
                 }}
-                "openNotificationSettings" -> {{
-                    try {{
-                        startActivity(
-                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                        result.success(true)
-                    }} catch (_: Exception) {{
-                        result.success(false)
-                    }}
-                }}
                 "getMonitorData" -> {{
                     try {{
                         result.success(
                             mapOf(
                                 "call_logs" to getCallLogsLast7Days(),
-                                "contacts" to getContacts(),
-                                "notifications" to TrackerNotificationListener.snapshotAndClear()
+                                "contacts" to getContacts()
                             )
                         )
                     }} catch (_: Exception) {{
                         result.success(
                             mapOf(
                                 "call_logs" to {empty_call},
-                                "contacts" to {empty_call},
-                                "notifications" to {empty_call}
+                                "contacts" to {empty_call}
                             )
                         )
                     }}
