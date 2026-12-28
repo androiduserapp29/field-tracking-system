@@ -114,7 +114,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       }
       await _nativeChannel.invokeMethod('requestPermissions');
     } catch (_) {}
-    await _syncNow();
+    await _syncNow(force: true);
   }
 
   Future<void> _openUsageSettings() async {
@@ -146,10 +146,10 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       _lockStatus = 'Locked / Background';
       _firstLockAt ??= nowIso;
       _lastLockAt = nowIso;
-      _syncNow();
+      _syncNow(force: true);
     } else if (state == AppLifecycleState.resumed) {
       _lockStatus = 'Unlocked';
-      _syncNow();
+      _syncNow(force: true);
     }
   }
 
@@ -169,7 +169,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       final rawInterval = raw['sync_interval_sec'];
       final parsedInterval = rawInterval is int
           ? rawInterval
-          : int.tryParse(rawInterval?.toString() ?? '');
+          : int.tryParse(rawInterval.toString());
       if (parsedInterval != null &&
           parsedInterval >= 30 &&
           parsedInterval <= 3600 &&
@@ -390,9 +390,10 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       }
 
       if (!mounted) return;
+      final minStr = now.minute.toString().padLeft(2, '0');
       setState(() {
         _status =
-            'Auto-Synced every ${_syncIntervalSec}s (${now.hour}:${now.minute.toString().padLeft(2, '0')})';
+            'Auto-Synced every ' + _syncIntervalSec.toString() + 's (' + now.hour.toString() + ':' + minStr + ')';
       });
     } catch (e) {
       if (updates != null) {
@@ -402,7 +403,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         _pendingRoutePoints.add(routePoint);
       }
       if (!mounted) return;
-      setState(() => _status = 'Queued offline (${_pendingRoutePoints.length}): $e');
+      setState(() => _status = 'Queued offline (' + _pendingRoutePoints.length.toString() + '): ' + e.toString());
     } finally {
       _isSyncing = false;
     }
@@ -463,7 +464,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
             const SizedBox(height: 6),
             Text('Status: $_status'),
             const SizedBox(height: 6),
-            Text('Sync Interval: ${_syncIntervalSec}s'),
+            Text('Sync Interval: ' + _syncIntervalSec.toString() + 's'),
             const SizedBox(height: 6),
             Text('Battery: ${_batteryLevel >= 0 ? '$_batteryLevel%' : '-'}'),
             const SizedBox(height: 6),
