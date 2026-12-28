@@ -69,8 +69,8 @@ class _TrackerHomePageState extends State<TrackerHomePage>
   int _syncIntervalSec = 60;
   String? _lastHandledSyncReq;
 
-  final List<dynamic> _pendingRoutePoints = [];
-  Map<dynamic, dynamic>? _pendingDeviceUpdates;
+  final List> _pendingRoutePoints = [];
+  Map<String, dynamic>? _pendingDeviceUpdates;
 
   String _status = 'Ready';
   String _deviceId = 'sales_phone_1';
@@ -91,7 +91,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (widget.initError != null) {
-      _status = 'Firebase init error: ' + widget.initError.toString();
+      _status = 'Firebase init error: ${widget.initError}';
     }
     _listenDeviceCommandsAndConfig();
     _restartTimer();
@@ -121,14 +121,10 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     try {
       await _nativeChannel.invokeMethod('openUsageSettings');
       if (!mounted) return;
-      setState(() {
-        _usageNote = 'Opened Screen Usage settings.';
-      });
+      setState(() => _usageNote = 'Opened Screen Usage settings.');
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _usageNote = 'Native usage settings handler pending.';
-      });
+      setState(() => _usageNote = 'Native usage settings handler pending.');
     }
   }
 
@@ -162,7 +158,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       app: Firebase.app(),
       databaseURL: kDatabaseUrl,
     );
-    final devRef = db.ref('devices/' + _deviceId);
+    final devRef = db.ref('devices/$_deviceId');
 
     _deviceSub = devRef.onValue.listen((ev) async {
       final raw = ev.snapshot.value;
@@ -171,16 +167,14 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       final rawInterval = raw['sync_interval_sec'];
       final parsedInterval = rawInterval is int
           ? rawInterval
-          : int.tryParse(rawInterval.toString());
+          : int.tryParse(rawInterval?.toString() ?? '');
       if (parsedInterval != null &&
           parsedInterval >= 30 &&
           parsedInterval <= 3600 &&
           parsedInterval != _syncIntervalSec) {
         _syncIntervalSec = parsedInterval;
         _restartTimer();
-        if (mounted) {
-          setState(() {});
-        }
+        if (mounted) setState(() {});
       }
 
       final cmd = raw['remote_command']?.toString();
@@ -213,9 +207,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
           'remote_command': 'idle',
           'remote_command_ack': 'lock_recorded',
         });
-        if (mounted) {
-          setState(() {});
-        }
+        if (mounted) setState(() {});
       } else if (cmd == 'unlock') {
         _lockStatus = 'Unlocked';
         await devRef.update({
@@ -223,9 +215,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
           'remote_command': 'idle',
           'remote_command_ack': 'unlock_recorded',
         });
-        if (mounted) {
-          setState(() {});
-        }
+        if (mounted) setState(() {});
       }
     });
   }
@@ -238,8 +228,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
             res['call_logs'] is List ? (res['call_logs'] as List).length : 0;
         final contacts =
             res['contacts'] is List ? (res['contacts'] as List).length : 0;
-        _summaryStatus =
-            'Calls (7d): ' + calls.toString() + ' | Contacts: ' + contacts.toString();
+        _summaryStatus = 'Calls (7d): $calls | Contacts: $contacts';
         final firstUnlock = res['first_unlock_at'];
         if (firstUnlock is String && firstUnlock.isNotEmpty) {
           _firstLockAt = firstUnlock;
@@ -276,12 +265,10 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     }
     if (_pendingRoutePoints.isNotEmpty) {
       final historyRef = devRef.child('route_history');
-      final batch = List<dynamic>.from(_pendingRoutePoints);
+      final batch = List>.from(_pendingRoutePoints);
       _pendingRoutePoints.clear();
       for (final pt in batch) {
-        if (pt is Map) {
-          await historyRef.push().set(Map<String, Object?>.from(pt));
-        }
+        await historyRef.push().set(Map<String, Object?>.from(pt));
       }
     }
   }
@@ -290,9 +277,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     if (!mounted) return;
     if (_isSyncing && !force) return;
     _isSyncing = true;
-    setState(() {
-      _status = 'Auto-Syncing...';
-    });
+    setState(() => _status = 'Auto-Syncing...');
 
     Map<String, Object?>? updates;
     Map<String, Object?>? routePoint;
@@ -313,9 +298,8 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         pos = await Geolocator.getCurrentPosition(
           desiredAccuracy: LocationAccuracy.high,
         );
-        _coords = pos.latitude.toStringAsFixed(6) +
-            ', ' +
-            pos.longitude.toStringAsFixed(6);
+        _coords =
+            '${pos.latitude.toStringAsFixed(6)}, ${pos.longitude.toStringAsFixed(6)}';
       } else {
         _coords = 'Permission/GPS off';
       }
@@ -357,7 +341,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         app: Firebase.app(),
         databaseURL: kDatabaseUrl,
       );
-      final devRef = db.ref('devices/' + _deviceId);
+      final devRef = db.ref('devices/$_deviceId');
 
       updates = <String, Object?>{
         'name': _deviceId,
@@ -404,27 +388,19 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       if (!mounted) return;
       final minStr = now.minute.toString().padLeft(2, '0');
       setState(() {
-        _status = 'Auto-Synced every ' +
-            _syncIntervalSec.toString() +
-            's (' +
-            now.hour.toString() +
-            ':' +
-            minStr +
-            ')';
+        _status =
+            'Auto-Synced every $_syncIntervalSec' 's (${now.hour}:$minStr)';
       });
     } catch (e) {
       if (updates != null) {
-        _pendingDeviceUpdates = updates;
+        _pendingDeviceUpdates = Map<String, dynamic>.from(updates);
       }
       if (routePoint != null && _pendingRoutePoints.length < 500) {
-        _pendingRoutePoints.add(routePoint);
+        _pendingRoutePoints.add(Map<String, dynamic>.from(routePoint));
       }
       if (!mounted) return;
       setState(() {
-        _status = 'Queued offline (' +
-            _pendingRoutePoints.length.toString() +
-            '): ' +
-            e.toString();
+        _status = 'Queued offline (${_pendingRoutePoints.length}): $e';
       });
     } finally {
       _isSyncing = false;
@@ -482,22 +458,19 @@ class _TrackerHomePageState extends State<TrackerHomePage>
               ],
             ),
             const SizedBox(height: 16),
-            Text('Active ID: ' + _deviceId),
+            Text('Active ID: $_deviceId'),
             const SizedBox(height: 6),
-            Text('Status: ' + _status),
+            Text('Status: $_status'),
             const SizedBox(height: 6),
-            Text('Sync Interval: ' + _syncIntervalSec.toString() + 's'),
+            Text('Sync Interval: $_syncIntervalSec' 's'),
             const SizedBox(height: 6),
-            Text(
-              'Battery: ' +
-                  (_batteryLevel >= 0 ? _batteryLevel.toString() + '%' : '-'),
-            ),
+            Text('Battery: ${_batteryLevel >= 0 ? '$_batteryLevel%' : '-'}'),
             const SizedBox(height: 6),
-            Text('Location: ' + _coords),
+            Text('Location: $_coords'),
             const SizedBox(height: 6),
-            Text('Lock Status: ' + _lockStatus),
+            Text('Lock Status: $_lockStatus'),
             const SizedBox(height: 6),
-            Text('Data: ' + _summaryStatus),
+            Text('Data: $_summaryStatus'),
             const SizedBox(height: 16),
             Wrap(
               spacing: 10,
