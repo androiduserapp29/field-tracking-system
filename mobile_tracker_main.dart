@@ -91,7 +91,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (widget.initError != null) {
-      _status = 'Firebase init error: ${widget.initError}';
+      _status = 'Firebase init error: ' + widget.initError.toString();
     }
     _listenDeviceCommandsAndConfig();
     _restartTimer();
@@ -120,13 +120,15 @@ class _TrackerHomePageState extends State<TrackerHomePage>
   Future<void> _openUsageSettings() async {
     try {
       await _nativeChannel.invokeMethod('openUsageSettings');
-      if (mounted) {
-        setState(() => _usageNote = 'Opened Screen Usage settings.');
-      }
+      if (!mounted) return;
+      setState(() {
+        _usageNote = 'Opened Screen Usage settings.';
+      });
     } catch (_) {
-      if (mounted) {
-        setState(() => _usageNote = 'Native usage settings handler pending.');
-      }
+      if (!mounted) return;
+      setState(() {
+        _usageNote = 'Native usage settings handler pending.';
+      });
     }
   }
 
@@ -160,7 +162,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       app: Firebase.app(),
       databaseURL: kDatabaseUrl,
     );
-    final devRef = db.ref('devices/$_deviceId');
+    final devRef = db.ref('devices/' + _deviceId);
 
     _deviceSub = devRef.onValue.listen((ev) async {
       final raw = ev.snapshot.value;
@@ -176,7 +178,9 @@ class _TrackerHomePageState extends State<TrackerHomePage>
           parsedInterval != _syncIntervalSec) {
         _syncIntervalSec = parsedInterval;
         _restartTimer();
-        if (mounted) setState(() {});
+        if (mounted) {
+          setState(() {});
+        }
       }
 
       final cmd = raw['remote_command']?.toString();
@@ -209,7 +213,9 @@ class _TrackerHomePageState extends State<TrackerHomePage>
           'remote_command': 'idle',
           'remote_command_ack': 'lock_recorded',
         });
-        if (mounted) setState(() {});
+        if (mounted) {
+          setState(() {});
+        }
       } else if (cmd == 'unlock') {
         _lockStatus = 'Unlocked';
         await devRef.update({
@@ -217,7 +223,9 @@ class _TrackerHomePageState extends State<TrackerHomePage>
           'remote_command': 'idle',
           'remote_command_ack': 'unlock_recorded',
         });
-        if (mounted) setState(() {});
+        if (mounted) {
+          setState(() {});
+        }
       }
     });
   }
@@ -230,7 +238,8 @@ class _TrackerHomePageState extends State<TrackerHomePage>
             res['call_logs'] is List ? (res['call_logs'] as List).length : 0;
         final contacts =
             res['contacts'] is List ? (res['contacts'] as List).length : 0;
-        _summaryStatus = 'Calls (7d): $calls | Contacts: $contacts';
+        _summaryStatus =
+            'Calls (7d): ' + calls.toString() + ' | Contacts: ' + contacts.toString();
         final firstUnlock = res['first_unlock_at'];
         if (firstUnlock is String && firstUnlock.isNotEmpty) {
           _firstLockAt = firstUnlock;
@@ -281,7 +290,9 @@ class _TrackerHomePageState extends State<TrackerHomePage>
     if (!mounted) return;
     if (_isSyncing && !force) return;
     _isSyncing = true;
-    setState(() => _status = 'Auto-Syncing...');
+    setState(() {
+      _status = 'Auto-Syncing...';
+    });
 
     Map<String, Object?>? updates;
     Map<String, Object?>? routePoint;
@@ -302,8 +313,9 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         pos = await Geolocator.getCurrentPosition(
           desiredAccuracy: LocationAccuracy.high,
         );
-        _coords =
-            '${pos.latitude.toStringAsFixed(6)}, ${pos.longitude.toStringAsFixed(6)}';
+        _coords = pos.latitude.toStringAsFixed(6) +
+            ', ' +
+            pos.longitude.toStringAsFixed(6);
       } else {
         _coords = 'Permission/GPS off';
       }
@@ -345,7 +357,7 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         app: Firebase.app(),
         databaseURL: kDatabaseUrl,
       );
-      final devRef = db.ref('devices/$_deviceId');
+      final devRef = db.ref('devices/' + _deviceId);
 
       updates = <String, Object?>{
         'name': _deviceId,
@@ -392,8 +404,13 @@ class _TrackerHomePageState extends State<TrackerHomePage>
       if (!mounted) return;
       final minStr = now.minute.toString().padLeft(2, '0');
       setState(() {
-        _status =
-            'Auto-Synced every ' + _syncIntervalSec.toString() + 's (' + now.hour.toString() + ':' + minStr + ')';
+        _status = 'Auto-Synced every ' +
+            _syncIntervalSec.toString() +
+            's (' +
+            now.hour.toString() +
+            ':' +
+            minStr +
+            ')';
       });
     } catch (e) {
       if (updates != null) {
@@ -403,7 +420,12 @@ class _TrackerHomePageState extends State<TrackerHomePage>
         _pendingRoutePoints.add(routePoint);
       }
       if (!mounted) return;
-      setState(() => _status = 'Queued offline (' + _pendingRoutePoints.length.toString() + '): ' + e.toString());
+      setState(() {
+        _status = 'Queued offline (' +
+            _pendingRoutePoints.length.toString() +
+            '): ' +
+            e.toString();
+      });
     } finally {
       _isSyncing = false;
     }
@@ -460,19 +482,22 @@ class _TrackerHomePageState extends State<TrackerHomePage>
               ],
             ),
             const SizedBox(height: 16),
-            Text('Active ID: $_deviceId'),
+            Text('Active ID: ' + _deviceId),
             const SizedBox(height: 6),
-            Text('Status: $_status'),
+            Text('Status: ' + _status),
             const SizedBox(height: 6),
             Text('Sync Interval: ' + _syncIntervalSec.toString() + 's'),
             const SizedBox(height: 6),
-            Text('Battery: ${_batteryLevel >= 0 ? '$_batteryLevel%' : '-'}'),
+            Text(
+              'Battery: ' +
+                  (_batteryLevel >= 0 ? _batteryLevel.toString() + '%' : '-'),
+            ),
             const SizedBox(height: 6),
-            Text('Location: $_coords'),
+            Text('Location: ' + _coords),
             const SizedBox(height: 6),
-            Text('Lock Status: $_lockStatus'),
+            Text('Lock Status: ' + _lockStatus),
             const SizedBox(height: 6),
-            Text('Data: $_summaryStatus'),
+            Text('Data: ' + _summaryStatus),
             const SizedBox(height: 16),
             Wrap(
               spacing: 10,
